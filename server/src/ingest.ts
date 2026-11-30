@@ -197,6 +197,18 @@ export class Ingestor extends EventEmitter {
         );
       }
 
+      // Keep the meter's clock from frames that carry it (link frames don't).
+      // (Honeywell's timestamp is the end of the reporting day, not a clock, so it is not used.)
+      const meterTime = typeof object.meterTime === 'string' ? object.meterTime : null;
+      if (meterTime) {
+        s.run(
+          `UPDATE meters SET meter_time = ?, meter_time_rx = ? WHERE dev_eui = ? AND (meter_time_rx IS NULL OR meter_time_rx <= ?2)`,
+          meterTime,
+          receivedAt,
+          devEui,
+        );
+      }
+
       if (n.registerL != null || n.flowLph != null || n.creditL != null) {
         s.run(
           `INSERT INTO readings (dev_eui, read_at, register_l, flow_lph, credit_l, reading_type, uplink_f_cnt)

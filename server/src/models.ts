@@ -35,9 +35,10 @@ export const MODELS: Record<ModelKey, MeterModel> = {
     key: 'kalahari',
     label: 'Kalahari',
     profileName: 'Kalahari (EU868 OTAA)',
-    description: 'Kalahari prepaid ultrasonic water meter. Vendor C7 TLV data reports on fPort 2. Codec: server/codec/lib/sh-frame.js + server/codec/kalahari.js.',
-    codecFiles: ['lib/sh-frame.js', 'kalahari.js'],
-    uplinkIntervalS: 24 * 3600,
+    description: 'Kalahari prepaid ultrasonic water meter. SH platform C7 codec (ported from ProtocolC7ParserImpl): TLV data reports on fPort 2, fPort 223 link messages. Codec: server/codec/kalahari.js.',
+    codecFiles: ['kalahari.js'],
+    uplinkIntervalS: 4 * 3600,
+    portLabels: { 0: 'MAC commands', 2: 'Meter frame', 223: 'Link message' },
   },
   honeywell: {
     key: 'honeywell',

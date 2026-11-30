@@ -93,6 +93,15 @@ export const FIELDS = {
   token: { label: 'Token' },
   topupAmount: { label: 'Top-up amount (raw)', help: 'Units of 0.1 L.' },
 
+  // --- Kalahari (SH platform C7 codec) ---
+  voltage: { label: 'Meter voltage', unit: 'V' },
+  batteryVoltageStatus: { label: 'Low battery voltage', flag: true, alarm: true },
+  openCoverStatus: { label: 'Cover opened', flag: true },
+  valveStatusBit: { label: 'Valve (status bit)', help: 'Open/Closed as the SH platform reads status bit 6.' },
+  netStatus: { label: 'Network type' },
+  downC7: { label: 'Time-sync downlink (prepared)', help: 'Frame the codec prepares to set the meter clock to the network server\'s time. Not sent automatically; note the server clock is UTC.' },
+  codec_error: { label: 'Codec message' },
+
   // --- frame ---
   address: { label: 'Meter address', help: 'Printed on the meter label as ADDR; also used to bind the CIU keypad and to address STS tokens.' },
   function_code: { label: 'Message type', help: '0xC7 = data report, 0xC2 = status, 0xC8 = token (downlink).' },

@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS meters (
   margin          INTEGER,
   valve           TEXT,
   last_object     TEXT,
-  last_uplink_at  TEXT      -- when last_object was received
+  last_uplink_at  TEXT,     -- when last_object was received
+  meter_time      TEXT,     -- the meter's own clock from its latest frame that carried one
+  meter_time_rx   TEXT      -- when that frame was received
 );
 
 CREATE TABLE IF NOT EXISTS uplinks (
@@ -123,7 +125,10 @@ export class Store {
   /** Bring databases created by earlier versions up to the current schema. */
   private migrate() {
     const cols = (table: string) => new Set((this.all(`PRAGMA table_info(${table})`) as { name: string }[]).map((c) => c.name));
-    if (!cols('meters').has('last_uplink_at')) this.db.exec(`ALTER TABLE meters ADD COLUMN last_uplink_at TEXT`);
+    const meterCols = cols('meters');
+    if (!meterCols.has('last_uplink_at')) this.db.exec(`ALTER TABLE meters ADD COLUMN last_uplink_at TEXT`);
+    if (!meterCols.has('meter_time')) this.db.exec(`ALTER TABLE meters ADD COLUMN meter_time TEXT`);
+    if (!meterCols.has('meter_time_rx')) this.db.exec(`ALTER TABLE meters ADD COLUMN meter_time_rx TEXT`);
     if (!cols('device_events').has('dedup_key')) {
       this.db.exec(`ALTER TABLE device_events ADD COLUMN dedup_key TEXT`);
       this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS device_events_dedup ON device_events (dedup_key)`);

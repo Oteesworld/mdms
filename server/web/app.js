@@ -255,7 +255,7 @@ function connectStream() {
 
 // --- meter drawer ------------------------------------------------------------------
 
-const HIDDEN_KEYS = new Set(['port', 'message', 'message_label', 'length', 'protocol', 'decoded', 'raw_hex', 'payload_hex', 'model']);
+const HIDDEN_KEYS = new Set(['port', 'message', 'message_label', 'length', 'protocol', 'decoded', 'raw_hex', 'payload_hex', 'model', 'packets', 'statusBits', 'deviceAddress', 'functionCode', 'crcValid', 'crcExpected', 'crcComputed', 'frameType']);
 // Raw/plumbing fields left out of the one-line uplink summaries.
 const LOG_SKIP = new Set(['port', 'message', 'message_label', 'raw_hex', 'payload_hex', 'length', 'decoded', 'protocol', 'function_code', 'crc_ok', 'address', 'model', 'c2_unconfirmed', 'c2_rest_hex']);
 
@@ -441,7 +441,7 @@ async function openMeter(devEui, refresh = false) {
       <div><span>Gateway</span><b class="mono">${esc(m.lastGatewayId ?? '–')}</b></div>
       <div><span>Joined network</span><b>${dateTime(m.joinedAt)}</b></div>
       <div><span>Frame counter</span><b>${m.lastFCnt ?? '–'}</b></div>
-      ${m.lastObject?.meterTime ? `<div><span>Meter clock</span><b style="${Math.abs(m.meterClockDriftS ?? 0) >= 120 ? 'color:var(--warn)' : ''}">${esc(m.lastObject.meterTime)}</b></div>
+      ${m.meterTime ? `<div><span>Meter clock</span><b style="${Math.abs(m.meterClockDriftS ?? 0) >= 120 ? 'color:var(--warn)' : ''}">${esc(m.meterTime)}</b></div>
       <div><span>Meter clock vs ${esc(TZ_LABEL)}</span><b style="${Math.abs(m.meterClockDriftS ?? 0) >= 120 ? 'color:var(--warn)' : ''}">${m.meterClockDriftS == null ? '–' : esc(driftText(m.meterClockDriftS))}</b></div>` : ''}
     </div>
     ${Math.abs(m.meterClockDriftS ?? 0) >= 3600 ? `<div class="note">The meter's clock is ${esc(driftText(m.meterClockDriftS))} local time (${esc(TZ_LABEL)}). Set it in SQCOMM: ParaSet → Wakeup → tick <b>Time</b> → Write. Readings here are timed by the network, so the dashboard is unaffected, but the meter's own hourly records and display use its clock.</div>` : ''}
