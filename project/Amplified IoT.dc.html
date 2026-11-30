@@ -2474,7 +2474,61 @@ const SUB_LL = {'Old Naledi': [-24.6727, 25.9200], 'Village': [-24.6450, 25.9290
   'Block 9': [-24.6180, 25.9310], 'Phakalane': [-24.5637, 25.9520], 'Government Enclave': [-24.6560, 25.9200], 'Kgale View': [-24.6880, 25.8880], 'Mogoditshane Road': [-24.6290, 25.8790]};
 const hashStr = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; };
 const T_RATE = {business: 13.5, gov: 12.8}; // P per kL, demo tariffs
-// site: [name, type, suburb, bulkMeters [[use, size]], domestic meters [use | [use, payer]]]
+// City of Francistown facilities and meters, from COFC_Facilities.xlsx: meter numbers, meter locations, firmware,
+// coordinates and test date/time (all tested 23 Aug 2026). Consumption figures for these meters are demo values.
+// [site, type, typeLabel, lat, lng, bulk (SH) [[use, meterNo, firmware, lat, lng, tested]], prepaid (Lesira) [[...same]]]
+const COFC_SITES = [
+  ["Maradu Primary School","School","Primary school",-21.186906,27.542613,[["Main inlet","2509206014",null,-21.186906,27.542613,"2026-08-23 11:50"]],[["Kitchen","240001967496","17.13.20",-21.18677,27.54357,"2026-08-23 12:10"],["Equatorial","240001967314","17.13.20",-21.187311,27.544075,"2026-08-23 12:01"],["Mediterranean","250001899251","17.13.2",-21.18672,27.54443,"2026-08-23 11:56"],["Savannah","250001970375","17.13.20",-21.186915,27.543445,"2026-08-23 12:18"],["Front Block 1","250001969609","17.13.20",-21.18716,27.54393,"2026-08-23 12:14"],["Administration Block 2","240001967488","17.13.20",-21.186812,27.543702,"2026-08-23 12:06"]]],
+  ["Phatsimo Primary School","School","Primary school",-21.19591,27.51851,[["Main inlet","2509000112",null,-21.19591,27.51851,"2026-08-23 14:51"]],[["Administration Block","030002000131","17.13.20",-21.19592,27.51852,"2026-08-23 13:10"],["Kitchen","240001432665","17.13.5",-21.19569,27.51867,"2026-08-23 14:45"],["Pre block and infant","030001998558","17.13.20",-21.19591,27.51851,"2026-08-23 15:05"],["Upper Infant Block","250001625169","17.13.2",-21.195142,27.518708,"2026-08-23 15:02"],["Boys and Girls Block","270002060077","17.12.21",-21.19576,27.51872,"2026-08-23 15:14"]]],
+  ["Phase 4 Primary School","School","Primary school",-21.18832,27.51869,[["Main inlet","2509206108",null,-21.18832,27.51869,"2026-08-23 15:19"]],[["Administration Block","030001995539","17.13.20",-21.19574,27.519384,"2026-08-23 15:23"],["Kitchen","030001996768","17.13.5",-21.188123,27.519161,"2026-08-23 15:25"],["Pre Block","270002067494","17.13.21",-21.188317,27.519867,"2026-08-23 15:27"],["Standard 2,7","270002068708","17.13.21",-21.188325,27.519137,"2026-08-23 15:30"],["Standard 1,2,7","270002069268","17.13.21",-21.18864,27.520384,"2026-08-23 15:31"]]],
+  ["Moremogolo Primary School","School","Primary school",-21.204539,27.518424,[["Main inlet","2509206111",null,-21.204539,27.518424,"2026-08-23 16:06"]],[["Administration block","250001455823","17.13.5",-21.20466,27.518607,"2026-08-23 15:46"],["Kitchen","240001379478","17.13.20",-21.20446,27.519262,"2026-08-23 15:40"],["Standard 4,5,6,7 block","240001383967","17.13.20",-21.20468,27.519268,"2026-08-23 15:44"],["New Toilets","240001394428","17.13.20",-21.204997,27.518897,"2026-08-23 15:34"],["Standard 1,2","250001504281","17.15.20",-21.20446,27.519262,"2026-08-23 15:53"]]],
+  ["Mokaleng Primary School","School","Primary school",-21.202847,27.528583,[["Main inlet","2509206153",null,-21.202847,27.528583,"2026-08-23 16:10"]],[["Motlopi,mosetlha and Morula block","270002069169","17.13.21",-21.201837,27.528338,"2026-08-23 16:21"],["Motsentsela and Mowana Administration block","270002064434","17.13.21",-21.202333,27.528062,"2026-08-23 16:14"],["Kitchen","270002069334","17.13.21",-21.20192,27.525088,"2026-08-23 16:23"],["Mokgomphata and Mophane block","270002068930","17.13.21",-21.20254,27.528515,"2026-08-23 16:19"],["Mokgalo","270002069441","17.13.21",-21.201921,27.527663,"2026-08-23 16:25"]]],
+  ["Mahudiri Primary School","School","Primary school",-21.186068,27.456202,[["Main inlet","2509206015",null,-21.186068,27.456202,"2026-08-23 16:30"]],[["Block 1 Flat","270002068666","17.13.21",-21.186635,27.456377,"2026-08-23 16:48"],["Kitchen","270002069110","17.13.21",-21.178421,27.51981,"2026-08-23 16:36"],["STD 3","270002067569","17.13.21",-21.186367,27.457271,"2026-08-23 16:33"],["New Admin","270002067734","17.13.21",-21.186281,27.456659,"2026-08-23 16:51"]]],
+  ["Mahube Primary School","School","Primary school",-21.179147,27.519419,[["Main inlet","2509206025","17.13.21",-21.179147,27.519419,"2026-08-23 16:59"]],[["Kitchen","270002069318","17.13.21",-21.178371,27.519791,"2026-08-23 17:08"],["Back Block","270002063329","17.13.21",-21.179325,27.519735,"2026-08-23 17:04"],["Admin","270002068609","17.13.21",-21.178992,27.519737,"2026-08-23 17:06"],["Front Block","2700020609482","17.13.21",-21.178868,27.520008,"2026-08-23 17:13"]]],
+  ["Satellite Primary School","School","Primary school",-21.188452,27.535765,[["Main inlet","2509206110",null,-21.188452,27.535765,"2026-08-23 17:16"]],[["Preschool and Flats","270002066058","17.13.21",-21.188037,27.535645,"2026-08-23 17:20"],["Standard 7 Toilets","270002067544","17.13.21",-21.187678,27.535005,"2026-08-23 17:22"],["Administration block","030001998525","17.12.20",-21.187503,27.53517,"2026-08-23 17:18"],["Kitchen","270002068815","17.13.21",-21.187375,27.534945,"2026-08-23 17:26"],["Separate Toilets","270002068914","17.13.21",-21.187729,27.534698,"2026-08-23 17:28"]]],
+  ["Pelotshwaana Primary School","School","Primary school",-21.164917,27.541675,[["Main inlet","2509206154",null,-21.164917,27.541675,"2026-08-23 17:57"]],[["Kitchen","270002069292","17.13.21",-21.16515,27.542922,"2026-08-23 17:30"],["Administration Block","270002070019","17.13.21",-21.165021,27.542038,"2026-08-23 18:05"],["Lower Block","270002068724","17.13.21",-21.165393,27.541985,"2026-08-23 17:59"],["Middle Block","030001311703","17.13.20",-21.164885,27.542827,"2026-08-23 18:06"],["Library","030001311315","17.13.20",-21.165193,27.542613,"2026-08-23 17:52"]]],
+  ["Gerald Estates Primary School","School","Primary school",-21.194427,27.450632,[["Main inlet","2509206011",null,-21.194427,27.450632,"2026-08-23 18:09"]],[["Standard 1-5 Block","270002066090","17.13.21",-21.194164,27.449838,"2026-08-23 18:15"],["Standard 3-6 Block","270002068690","17.13.21",-21.194063,27.449322,"2026-08-23 18:16"],["Administration Block","270002068898","17.13.21",-21.194469,27.449199,"2026-08-23 18:17"],["Standard 2,4,7","270002059848","17.13.21",-21.195115,27.449838,"2026-08-23 18:14"],["Library","240001966894","17.13.20",-21.195117,27.449656,"2026-08-23 18:11"],["Kitchen","270002055432","17.13.21",-21.194021,27.449646,"2026-08-23 18:13"]]],
+  ["Lekgaba Primary School","School","Primary school",-21.14589,27.511166,[["Main inlet","2509206010",null,-21.14589,27.511166,"2026-08-23 18:28"]],[["Guard House","250001894500","17.13.2",-21.145812,27.509948,"2026-08-23 18:19"],["Kitchen","270002067726","17.13.21",-21.145747,27.511112,"2026-08-23 18:31"],["Admin","270002069144","17.13.21",-21.145376,27.510434,"2026-08-23 18:40"],["Back block","270002059616","17.13.21",-21.145673,27.511086,"2026-08-23 18:31"],["Front Block","270002067585","17.13.21",-21.145668,27.510088,"2026-08-23 18:34"]]],
+  ["Tagala Primary School","School","Primary school",-21.195524,27.476371,[["Main inlet","2509206013",null,-21.195524,27.476371,"2026-08-23 18:43"]],[["Kitchen","270002067528","17.13.21",-21.195946,27.475378,"2026-08-23 18:44"],["Admin","270002067551","17.13.21",-21.195907,27.475748,"2026-08-23 18:48"],["Infant Block","270002068971","17.13.21",-21.195355,27.475315,"2026-08-23 18:59"],["Buffalo Middle","270002069425","17.13.21",-21.195365,27.475755,"2026-08-23 19:02"],["Antelope Upper","270002067536","17.13.21",-21.195153,27.47553,"2026-08-23 18:45"]]],
+  ["Nyangabgwe Primary School","School","Primary school",-21.171238,27.50456,[["Main inlet","2509206024",null,-21.171238,27.50456,"2026-08-23 19:08"]],[["Admin Block","270002055184","17.13.21",-21.171136,27.504644,"2026-08-23 19:15"],["Standard 5-7","270002056059","17.13.21",-21.170745,27.505468,"2026-08-23 19:17"],["Kitchen","270002061786","17.13.21",-21.170959,27.505302,"2026-08-23 19:21"],["Standard 0-1","270002066041","17.13.21",-21.170745,27.505468,"2026-08-23 19:22"],["Main Toilets","270002070233","17.13.21",-21.170962,27.505396,"2026-08-23 19:24"]]],
+  ["Ntshe Primary School","School","Primary school",-21.130192,27.501667,[["Main inlet","2509206009",null,-21.130192,27.501667,"2026-08-23 19:30"]],[["Asbestos & Nickel","270002068674","17.13.21",-21.129797,27.502252,"2026-08-23 19:53"],["Gold & Copper Toilets","270002069474","17.13.21",-21.130146,27.502987,"2026-08-23 19:51"],["Admin","270002069102","17.13.21",-21.130017,27.501894,"2026-08-23 19:44"],["Coal & Soda Ash Block","270002069250","17.13.21",-21.129926,27.50306,"2026-08-23 19:48"],["Kitchen","270002068922","17.13.21",-21.12973,27.502022,"2026-08-23 19:32"]]],
+  ["Our Lady of the Desert Primary School","School","Primary school",-21.173665,27.502232,[["Main inlet","2509206107",null,-21.173665,27.502232,"2026-08-23 19:58"]],[["Boys Block","270002067502","17.13.21",-21.174235,27.50164,"2026-08-23 19:59"],["Admin Block","270002069086","17.13.21",-21.173665,27.502232,"2026-08-23 20:03"],["Girls Toilets","270002069136","17.13.21",-21.173705,27.501266,"2026-08-23 20:04"],["Kitchen","270002069235","17.13.21",-21.173377,27.501542,"2026-08-23 20:05"]]],
+  ["Ikhutseng Primary School","School","Primary school",-21.165145,27.51857,[["Main inlet","2509206007",null,-21.165145,27.51857,"2026-08-23 20:08"]],[["Flat block","030001997667","17.13.20",-21.165177,27.52132,"2026-08-23 20:08"],["Junior Block","030001995760","17.13.20",-21.165585,27.521817,"2026-08-23 20:09"],["Middle Block","270002064673","17.13.21",-21.165323,27.521268,"2026-08-23 20:11"],["Senior Block","270002069326","17.13.21",-21.165145,27.51857,"2026-08-23 20:13"],["Kitchen","270002066397","17.13.21",-21.165013,27.52218,"2026-08-23 20:12"],["Admin","270002069359","17.13.21",-21.164928,27.521663,"2026-08-23 20:18"]]],
+  ["Aerodrome Primary School","School","Primary school",-21.17016,27.49221,[["Main inlet","2509206176",null,-21.17016,27.49221,"2026-08-23 20:23"]],[["Kitchen","270002070167","17.13.21",-21.170268,27.492195,"2026-08-23 20:33"],["Admin","270002061208","17.13.21",-21.171095,27.492378,"2026-08-23 20:24"],["Riverside block","270002067577","17.13.21",-21.170667,27.491834,"2026-08-23 20:28"],["Whitecity block","270002069276","17.13.21",-21.170656,27.492654,"2026-08-23 20:32"],["Flat & hall block","270002070225","17.13.21",-21.170667,27.491834,"2026-08-23 20:35"]]],
+  ["Phatlhogo Primary School","School","Primary school",-21.141503,27.498939,[["Main inlet","2509206169",null,-21.141503,27.498939,"2026-08-23 20:38"]],[["Kitchen","270002058964","17.13.21",-21.141184,27.499394,"2026-08-23 20:43"],["Admin","270002068013","17.13.21",-21.141463,27.498973,"2026-08-23 20:48"],["Mogwana,Moretlologa block","270002068641","17.13.21",-21.141405,27.499181,"2026-08-23 20:49"],["Boys and Girls block separate toilets","270002068872","17.13.21",-21.142041,27.498798,"2026-08-23 20:50"],["Motsotsojane Block","270002069243","17.13.21",-21.141685,27.499259,"2026-08-23 20:52"]]],
+  ["Tatitown Primary School","School","Primary school",-21.154328,27.481575,[["Main inlet","2509206167",null,-21.154328,27.481575,"2026-08-23 20:55"]],[["Kitchen","270002069300","17.13.21",-21.153454,27.481296,"2026-08-23 21:02"],["Lower block","270002059822","17.13.21",-21.154328,27.481575,"2026-08-23 20:58"],["Admin block","270002069185","17.13.21",-21.15374,27.481876,"2026-08-23 21:01"],["Upper block","030001950666","17.13.20",-21.153399,27.482184,"2026-08-23 20:57"],["Middle Block","270002066082","17.13.21",-21.153399,27.482184,"2026-08-23 21:00"]]],
+  ["Monarch Primary School","School","Primary school",-21.147305,27.497185,[["Main inlet","2509206177",null,-21.147305,27.497185,"2026-08-23 21:04"]],[]],
+  ["Monarch SHHA","Office","SHHA office",-21.14813,27.495314,[],[["Main supply","030001999499","17.13.20",-21.14813,27.495314,"2026-08-23 21:06"]]],
+  ["Somerset SHHA","Office","SHHA office",-21.177955,27.520945,[],[["Main supply","030001999556","17.13.20",-21.177955,27.520945,"2026-08-23 21:08"]]],
+  ["Tatitown SHHA","Office","SHHA office",-21.166283,27.496903,[],[["Main supply","030001996404","17.13.20",-21.166283,27.496903,"2026-08-23 21:11"]]],
+  ["Gerald SHHA","Office","SHHA office",-21.190802,27.471323,[],[["Main supply","270002069995","17.13.21",-21.190802,27.471323,"2026-08-23 21:12"]]],
+  ["Satellite Extension SHHA","Office","SHHA office",-21.190545,27.553413,[],[["Main supply","030001996446","17.13.20",-21.190545,27.553413,"2026-08-23 21:14"]]],
+  ["Boikhutso Clinic","Clinic","Clinic",-21.190079,27.536809,[],[["Main supply","250001902386","17.13.21",-21.190079,27.536809,"2026-08-23 21:17"]]],
+  ["Donga Clinic","Clinic","Clinic",-21.176775,27.531462,[],[["Parking","250001893395","17.13.2",-21.177135,27.531533,"2026-08-23 21:25"],["Toilet block","240001433861","17.13.5",-21.17658,27.53151,"2026-08-23 21:23"],["Admin OPD block","240001388081","17.13.5",-21.176847,27.53141,"2026-08-23 21:21"],["Maternity","27000207175","17.13.21",-21.176538,27.531397,"2026-08-23 21:30"]]],
+  ["Botsalano Clinic","Clinic","Clinic",-21.178163,27.500234,[],[["Main supply","250001897198","17.13.2",-21.178163,27.500234,"2026-08-23 21:33"]]],
+  ["Botswelelo Clinic","Clinic","Clinic",-21.178924,27.520847,[],[["Main supply","250001895556","17.13.2",-21.178924,27.520847,"2026-08-23 21:34"]]],
+  ["Masego Clinic","Clinic","Clinic",-21.20239,27.521947,[],[["Main supply","250001899376","17.13.2",-21.20239,27.521947,"2026-08-23 21:37"]]],
+  ["Gerald Clinic 1","Clinic","Clinic",-21.194447,27.476278,[],[["Meter 1","250001895390","17.13.2",-21.194447,27.476278,"2026-08-23 21:41"]]],
+  ["Lapologang Clinic","Clinic","Clinic",-21.183391,27.510672,[],[["Main supply","250001893403","17.13.2",-21.183391,27.510672,"2026-08-23 21:46"]]],
+  ["Botshelo Clinic","Clinic","Clinic",-21.143997,27.500094,[],[["Main supply","030001997972","17.13.20",-21.143997,27.500094,"2026-08-23 21:48"]]],
+  ["Ntshe Clinic","Clinic","Clinic",-21.134155,27.498534,[],[["Main supply","270002068716","17.13.21",-21.134155,27.498534,"2026-08-23 21:49"]]],
+  ["Area W Clinic","Clinic","Clinic",-21.17331,27.506128,[["Main inlet","2509206016",null,-21.17331,27.506128,"2026-08-23 22:00"]],[["Male toilets","030001281740","17.13.5",-21.173764,27.506172,"2026-08-23 21:52"],["OPD","250001502996","17.13.5",-21.173556,27.506311,"2026-08-23 21:57"],["IDCC&LAB","240001404490","17.13.5",-21.173777,27.505983,"2026-08-23 21:53"],["MATERNITY","240001371707","17.13.5",-21.173833,27.506008,"2026-08-23 21:56"]]],
+  ["Tshwaragano Clinic","Clinic","Clinic",-21.148112,27.495437,[],[["Main supply","030001999077","17.13.20",-21.148112,27.495437,"2026-08-23 22:01"]]],
+  ["Kagiso Clinic","Clinic","Clinic",-21.160939,27.492955,[],[["Main supply","030001997881","17.13.20",-21.160939,27.492955,"2026-08-23 22:03"]]],
+  ["Tati Town Clinic","Clinic","Clinic",-21.165833,27.496891,[],[["Main supply","030001999317","17.13.20",-21.165833,27.496891,"2026-08-23 22:05"]]],
+  ["Fire Alfa","Office","Fire station",-21.173635,27.510413,[["Main inlet","2509206028",null,-21.173635,27.510413,"2026-08-23 22:08"]],[]],
+  ["Central Park","Office","Park",-21.164877,27.511833,[],[["Main supply","270002069466","17.13.21",-21.164877,27.511833,"2026-08-23 22:10"]]],
+  ["Leseding Hall","Office","Community hall",-21.168909,27.497103,[],[["Main supply","250001898121","17.13.2",-21.168909,27.497103,"2026-08-23 22:12"]]],
+  ["Phase IV Community Hall","Office","Community hall",-21.187982,27.512548,[],[["Main supply","2509206012",null,-21.187982,27.512548,"2026-08-23 22:14"]]],
+  ["Francistown Stadium","Office","Stadium",-21.159105,27.498404,[],[["Main supply","240001436831","17.13.5",-21.159105,27.498404,"2026-08-23 22:16"]]],
+  ["Area L Health Post","Clinic","Health post",-21.160509,27.517387,[],[["Main supply","250001899103","17.13.2",-21.160509,27.517387,"2026-08-23 22:18"]]],
+  ["Area S Health Post","Clinic","Health post",-21.168909,27.497103,[],[["Main supply","030001998210","17.13.20",-21.168909,27.497103,"2026-08-23 22:20"]]],
+  ["Works Depot","Office","Works depot",-21.162672,27.500973,[["Main inlet","2509206027",null,-21.162672,27.500973,"2026-08-23 22:24"]],[]],
+  ["Civic Center","Office","Council offices",-21.166389,27.510688,[["Main inlet","2509206026",null,-21.166389,27.510688,"2026-08-23 22:24"]],[]],
+  ["Francistown Bus rank","Office","Bus rank",-21.171788,27.51011,[["Main inlet","2509206018",null,-21.171788,27.51011,"2026-08-23 22:28"]],[]]];
+
+// site: [name, type, suburb, bulkMeters [[use, size, real?]], domestic meters [use | [use, payer, real?]], extra? {typeLabel, lat, lng}]
+// real = [use, meterNo, firmware, lat, lng, tested] from an operator inventory
 const ORG_DEFS = {
   business: {
     1: {sector: 'Property · shopping mall', icon: 'mall', terms: '30-day account', contact: ['Kabo Phiri', 'Centre facilities manager'], sites: [
@@ -2498,7 +2552,8 @@ const ORG_DEFS = {
       ['Bontleng Clinic', 'Clinic', 'Bontleng', [['Clinic inlet', 'DN50']], [['Maternity wing', 'owner'], ['Nurses house 1', 'staff'], ['Nurses house 2', 'staff']]],
       ['Old Naledi Clinic', 'Clinic', 'Old Naledi', [['Clinic inlet', 'DN50']], [['Consulting block', 'owner'], ['Nurses house 1', 'staff']]],
       ['Broadhurst Clinic', 'Clinic', 'Broadhurst', [['Clinic inlet', 'DN50']], [['Consulting block', 'owner'], ['Nurses house 1', 'staff']]],
-      ['Gaborone Civic Centre', 'Office', 'CBD', [['Civic Centre inlet', 'DN80']], [['Council chamber block', 'owner'], ['Canteen', 'owner']]]]}
+      ['Gaborone Civic Centre', 'Office', 'CBD', [['Civic Centre inlet', 'DN80']], [['Council chamber block', 'owner'], ['Canteen', 'owner']]]]},
+    6: {sites: COFC_SITES.map(x => [x[0], x[1], 'Francistown', x[5].map(m => [m[0], 'DN50', m]), x[6].map(m => [m[0], 'owner', m]), {typeLabel: x[2], lat: x[3], lng: x[4]}])}
   }
 };
 // Government client accounts (vote holders) shown on the Government screen.
@@ -2508,7 +2563,8 @@ const GOV_ORGS = [
   ['V-0421', 'Ministry of Health', 'Health · hospitals & clinics'],
   ['V-0388', 'Ministry of Defence, Justice and Security', 'Defence · camps'],
   ['V-0093', 'Office of the President', 'Administration · offices'],
-  ['V-0741', 'Ministry of Lands and Water Affairs', 'Administration · offices']];
+  ['V-0741', 'Ministry of Lands and Water Affairs', 'Administration · offices'],
+  ['V-0215', 'City of Francistown', 'Local government · schools, clinics & facilities']];
 const GOV_GENERIC = {2: [['Princess Marina Hospital', 'Hospital', 'CBD'], ['Institute of Health Sciences', 'Office', 'Government Enclave']], 3: [['SSKB Camp', 'Camp', 'Mogoditshane Road']], 4: [['State House', 'Office', 'Government Enclave']], 5: [['Lands & Water Affairs HQ', 'Office', 'Government Enclave']]};
 const BIZ_TYPE = {Retail: 'Store', Property: 'Mall', Wholesale: 'Store', Manufacturing: 'Plant', Hospitality: 'Hotel', Mining: 'Office', Healthcare: 'Hospital', Automotive: 'Store', Events: 'Office', Residential: 'Housing', 'Bottled water': 'Plant'};
 
@@ -2523,18 +2579,19 @@ function orgModel(kind, i) {
       sites: def ? def.sites : [[x[0], BIZ_TYPE[x[1]] || 'Office', ['CBD', 'Broadhurst', 'Gaborone West', 'Block 8', 'Kgale View', 'Phakalane'][i % 6], [['Main inlet', i % 2 ? 'DN50' : 'DN80']], Array.from({length: 2 + (i % 4)}, (_, k) => [['Kitchen', 'Ablution block', 'Office wing', 'Workshop', 'Staff house 1'][k], 'owner'])]]};
   } else {
     const g = GOV_ORGS[i], def = ORG_DEFS.gov[i];
-    o = {kind, i, id: g[0], vote: g[0], name: g[1], sector: g[2], icon: 'gov', terms: 'Government vote · monthly invoice', contact: [['Boitumelo Tau', 'Onalenna Kgari', 'Pako Sebina', 'Lorato Mosweu', 'Tebogo Ramotswa', 'Dineo Mokoena'][i], i === 1 ? 'Council estates engineer' : 'Accounting officer'],
+    o = {kind, i, id: g[0], vote: g[0], name: g[1], sector: g[2], icon: 'gov', terms: 'Government vote · monthly invoice', contact: [['Boitumelo Tau', 'Onalenna Kgari', 'Pako Sebina', 'Lorato Mosweu', 'Tebogo Ramotswa', 'Dineo Mokoena', 'Kelebogile Moyo'][i], i === 1 || i === 6 ? 'Council estates engineer' : 'Accounting officer'],
       sites: def ? def.sites : (GOV_GENERIC[i] || []).map(s => [s[0], s[1], s[2], [['Main inlet', s[1] === 'Hospital' || s[1] === 'Camp' ? 'DN100' : 'DN50']], [['Kitchen', 'owner'], ['Staff house 1', 'staff']]])};
   }
   const r = rnd(hashStr(o.id));
   o.sites = o.sites.map((s, si) => {
-    const T = SITE_TYPE[s[1]] || SITE_TYPE.Office, ll = SUB_LL[s[2]] || [-24.65, 25.92];
-    const site = {name: s[0], type: s[1], typeLabel: s[1] === 'Boarding' ? 'School (boarding)' : s[1], icon: T.icon, suburb: s[2], lat: ll[0] + (r() - .5) * .008, lng: ll[1] + (r() - .5) * .008, bulk: [], dom: []};
-    site.bulk = s[3].map((b, bi) => bulkModel(o, site, b[0], b[1], si, bi));
+    const T = SITE_TYPE[s[1]] || SITE_TYPE.Office, ll = SUB_LL[s[2]] || [-24.65, 25.92], X = s[5];
+    const site = {name: s[0], type: s[1], typeLabel: X ? X.typeLabel : s[1] === 'Boarding' ? 'School (boarding)' : s[1], icon: T.icon, suburb: s[2], lat: X ? X.lat : ll[0] + (r() - .5) * .008, lng: X ? X.lng : ll[1] + (r() - .5) * .008, bulk: [], dom: [], real: !!X};
+    site.bulk = s[3].map((b, bi) => bulkModel(o, site, b[0], b[1], si, bi, b[2]));
     site.dom = s[4].map((d, di) => { const rr = rnd(hashStr(o.id + s[0] + di)), use = Array.isArray(d) ? d[0] : d, payer = Array.isArray(d) ? d[1] : 'owner';
       const mtd = Math.round((payer === 'tenant' ? 8 + rr() * 60 : payer === 'staff' ? 6 + rr() * 9 : 10 + rr() * 40) * 10) / 10;
       const st = rr() < 0.08 ? 'Offline' : rr() < 0.12 ? 'Low batt' : 'Online';
-      return {serial: 'WM-' + (300000 + (hashStr(o.id + s[0] + use) % 90000)), use, payer, size: use.indexOf('Kitchen') >= 0 || use.indexOf('hostel') >= 0 || use.indexOf('Hostel') >= 0 ? 'DN20' : 'DN15', mtd, status: st,
+      const real = Array.isArray(d) && d[2];
+      return {serial: real ? real[1] : 'WM-' + (300000 + (hashStr(o.id + s[0] + use) % 90000)), model: real ? 'Lesira prepaid' : null, fw: real ? real[2] : null, lat: real ? real[3] : null, lng: real ? real[4] : null, tested: real ? real[5] : null, use, payer, size: use.indexOf('Kitchen') >= 0 || use.indexOf('hostel') >= 0 || use.indexOf('Hostel') >= 0 ? 'DN20' : 'DN15', mtd, status: st,
         bal: payer === 'tenant' ? Math.round((rr() * 900 - 120) * 100) / 100 : null}; });
     site.mtd = site.bulk.length ? site.bulk.reduce((a, b) => a + b.mtd, 0) : site.dom.reduce((a, d) => a + d.mtd, 0);
     site.alarms = site.bulk.filter(b => b.alarm).length + site.dom.filter(d => d.status === 'Offline').length;
@@ -2555,8 +2612,8 @@ function orgModel(kind, i) {
 }
 
 const _bulkIdx = {};
-function bulkModel(org, site, use, size, si, bi) {
-  const id = 'BM-' + (7100 + (hashStr(org.id + site.name + use) % 2900));
+function bulkModel(org, site, use, size, si, bi, real) {
+  const id = real ? real[1] : 'BM-' + (7100 + (hashStr(org.id + site.name + use) % 2900));
   const r = rnd(hashStr(id)), T = SITE_TYPE[site.type] || SITE_TYPE.Office;
   const fire = /Fire/.test(use);
   const scale = fire ? 0.002 : /HVAC|cooling/.test(use) ? 0.35 : /Wash|CIP/.test(use) ? 0.45 : /Hostel/.test(use) ? 0.5 : /Housing/.test(use) ? 6 : 1;
@@ -2578,6 +2635,7 @@ function bulkModel(org, site, use, size, si, bi) {
     model: size === 'DN100' || size === 'DN80' ? 'Woltman W' + size.slice(2) + ' LoRa' : 'Ultrasonic U' + size.slice(2) + ' LoRa', fw: '3.' + (hashStr(id) % 3) + '.4',
     installed: pad2(1 + hashStr(id) % 27) + ' ' + MON[hashStr(id) % 12] + ' ' + (2022 + hashStr(id) % 3), alarm: leak || (fire && false)};
   b.lastMonth = monthly[10];
+  if (real) Object.assign(b, {model: 'SH bulk ultrasonic', fw: real[2], lat: real[3], lng: real[4], tested: real[5], installed: 'Tested ' + pad2(+real[5].slice(8, 10)) + ' ' + MON[+real[5].slice(5, 7) - 1] + ' ' + real[5].slice(0, 4) + ', ' + real[5].slice(11)});
   _bulkIdx[id] = b;
   return b;
 }
@@ -2676,8 +2734,8 @@ function renderBulkProfile(self, id) {
   // device & picture
   const dev = card('Device information', MP_IC.chip, null, e('div', {style: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 12px'}},
     kv('Serial', bm.id), kv('Model', bm.model), kv('Size', bm.size + ' flanged'), kv('Flow range Q3', (bm.size === 'DN100' ? 100 : bm.size === 'DN80' ? 63 : 25) + ' m³/h'),
-    kv('DevEUI', 'A84041' + (hashStr(bm.id) % 0xFFFFFF).toString(16).toUpperCase().padStart(6, '0') + '9B2C'), kv('Firmware', 'v' + bm.fw), kv('LoRaWAN', 'Class A · OTAA · EU868'), kv('Gateway', bm.gw.id),
-    kv('Installed', bm.installed), kv('Valve', 'None (bulk)'), kv('Location', site.suburb), kv('Coordinates', bm.site.lat.toFixed(4) + ', ' + bm.site.lng.toFixed(4))), {height: '100%'});
+    kv('DevEUI', 'A84041' + (hashStr(bm.id) % 0xFFFFFF).toString(16).toUpperCase().padStart(6, '0') + '9B2C'), kv('Firmware', bm.fw ? 'v' + bm.fw : 'Not recorded'), kv('LoRaWAN', 'Class A · OTAA · EU868'), kv('Gateway', bm.gw.id),
+    kv('Installed', bm.installed), kv('Valve', 'None (bulk)'), kv('Location', site.suburb), kv('Coordinates', (bm.lat != null ? bm.lat.toFixed(6) + ', ' + bm.lng.toFixed(6) : bm.site.lat.toFixed(4) + ', ' + bm.site.lng.toFixed(4)))), {height: '100%'});
   const pic = card('Device picture', MP_IC.camera, null, e('div', {style: {background: '#F4F5F7', border: '1px solid ' + MPC.line2, borderRadius: 6, height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center'}},
     e('svg', {viewBox: '0 0 220 160', style: {height: 180, width: 'auto'}},
       e('rect', {x: 4, y: 92, width: 70, height: 30, fill: '#9AA3AD'}), e('rect', {x: 146, y: 92, width: 70, height: 30, fill: '#9AA3AD'}),
@@ -2695,7 +2753,7 @@ function renderBulkProfile(self, id) {
   const hist = card('Reading history', MP_IC.clock, e('span', {style: {fontSize: 10.5, color: MPC.mute}}, 'daily index at 00:00'), table([th('Date'), th('Index reading', 'right'), th('Consumption', 'right'), th('Night flow', 'right'), th('Status', 'right')],
     bm.days.slice(19, 29).reverse().map((d, k) => { const use = bm.daily[28 - k], row = e('tr', {key: k}, td(pad2(d.getDate() + 1) + ' ' + MON[d.getMonth()] + ' 2026, 00:00'), td(N(Math.round(cum * 10) / 10) + ' m³', {align: 'right', bold: true}), td(fmtM3(use) + ' m³', {align: 'right', color: MPC.teal}), td(bm.nightFlow.toFixed(2) + ' m³/h', {align: 'right', color: bm.leak ? MPC.bad : MPC.mute}), td(pill('Valid', MPC.okText, MPC.okBg), {align: 'right'})); cum -= use; return row; })), {height: '100%', overflow: 'hidden'});
   const mapCard = card('Location', MP_IC.pin, e('span', {style: {fontSize: 10.5, color: MPC.mute}}, site.suburb), e('div', {style: {margin: '-12px -14px'}},
-    e('div', {ref: el => gwMap(self, 'bulk', el, [{id: bm.id, name: bm.id + ' · ' + site.name, state: on ? 'ONLINE' : 'OFFLINE', location: {latitude: site.lat, longitude: site.lng}, lastSeenAt: null}, {id: bm.gw.id, name: bm.gw.id, state: bm.gw.state, location: {latitude: bm.gw.lat, longitude: bm.gw.lng}, lastSeenAt: null}], 13), style: {height: 260, background: '#EEF0F2'}})), {height: '100%', overflow: 'hidden'});
+    e('div', {ref: el => gwMap(self, 'bulk', el, [{id: bm.id, name: bm.id + ' · ' + site.name, state: on ? 'ONLINE' : 'OFFLINE', location: {latitude: bm.lat != null ? bm.lat : site.lat, longitude: bm.lng != null ? bm.lng : site.lng}, lastSeenAt: null}].concat(bm.lat != null ? [] : [{id: bm.gw.id, name: bm.gw.id, state: bm.gw.state, location: {latitude: bm.gw.lat, longitude: bm.gw.lng}, lastSeenAt: null}]), bm.lat != null ? 16 : 13), style: {height: 260, background: '#EEF0F2'}})), {height: '100%', overflow: 'hidden'});
   const row = kids => e('div', {style: {display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 10}}, kids.map((k, i) => e('div', {key: i, style: {flex: (k[1] || 1) + ' 1 ' + (k[2] || 320) + 'px', minWidth: 0, maxWidth: '100%'}}, k[0])));
   return e('div', null, back, header, tiles,
     row([[cons, 2, 520], [billing, 1, 300]]),
@@ -2705,6 +2763,28 @@ function renderBulkProfile(self, id) {
 }
 
 // ---------- Business / Government client profile ----------
+// Map of every meter with surveyed coordinates (bulk = blue, prepaid = teal); follows the facility filter
+function orgMeterMap(self, el, o, sf) {
+  if (!el || !window.L) return;
+  const slot = (self._gwMaps = self._gwMaps || {}), sig = o.id + '|' + sf;
+  if (slot.org && slot.org.el === el && slot.org.sig === sig) return;
+  if (slot.org) { try { slot.org.map.remove(); } catch (x) {} }
+  const map = L.map(el, {scrollWheelZoom: false});
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {maxZoom: 19, attribution: '© OpenStreetMap · © CARTO'}).addTo(map);
+  const pts = [];
+  o.sites.filter(s => sf === 'All' || s.name === sf).forEach(s => {
+    s.bulk.concat(s.dom).forEach(m => { const bulk = !!m.id, lat = m.lat != null ? m.lat : s.lat, lng = m.lng != null ? m.lng : s.lng; if (lat == null) return;
+      L.circleMarker([lat, lng], {radius: bulk ? 7 : 5, color: '#fff', weight: 1.5, fillColor: bulk ? '#00468C' : '#2A7A7E', fillOpacity: .95})
+        .bindTooltip('<b>' + (bulk ? m.id : m.serial) + '</b><br>' + s.name + ' · ' + m.use + '<br>' + (bulk ? 'SH bulk meter' : (m.model || 'Domestic meter')) + (m.fw ? ' · fw ' + m.fw : '') + (m.tested ? '<br>Tested ' + m.tested : ''), {direction: 'top'})
+        .on('click', () => { if (bulk) { self.setState({screen: 'bulk', bulkSel: m.id, bulkFrom: {kind: o.kind, i: o.i}, orgSel: null}); window.scrollTo(0, 0); } })
+        .addTo(map);
+      pts.push([lat, lng]); });
+  });
+  if (pts.length > 1) map.fitBounds(pts, {padding: [30, 30], maxZoom: 18}); else map.setView(pts[0] || [-21.17, 27.51], 16);
+  slot.org = {el, sig, map};
+  setTimeout(() => map.invalidateSize(), 80);
+}
+
 function renderOrgProfile(self, sel) {
   const e = React.createElement, st = self.state, o = orgModel(sel.kind, sel.i), gov = o.kind === 'gov';
   const {ic, card, pill, kv, empty, th, td, table, bars, ring} = mpKit();
@@ -2740,9 +2820,9 @@ function renderOrgProfile(self, sel) {
     bars(o.monthly, months, 1, 'm³', true, mAvg),
     e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 8}}, (gov && o.sites.some(s => s.type === 'School' || s.type === 'Boarding') ? 'Use falls in school holidays (Dec, Apr, Aug). ' : '') + 'Dashed line: 12-month average. August is month to date.')), {height: '100%'});
   const mx = Math.max(...o.sites.map(s => s.mtd), 1);
-  const split = card('Use by ' + (gov ? 'facility' : 'site') + ' (month to date)', MP_IC.pin, null, e('div', {style: {display: 'flex', flexDirection: 'column', gap: 9}}, o.sites.slice().sort((a, b) => b.mtd - a.mtd).map(s => e('div', {key: s.name},
+  const split = card('Use by ' + (gov ? 'facility' : 'site') + ' (month to date)', MP_IC.pin, null, e('div', {style: {display: 'flex', flexDirection: 'column', gap: 9}}, o.sites.slice().sort((a, b) => b.mtd - a.mtd).slice(0, 14).map(s => e('div', {key: s.name},
     e('div', {style: {display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, marginBottom: 4}}, e('span', {style: {color: MPC.blue}}, ic(ORG_IC[s.icon], 14)), e('span', {style: {flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 500}}, s.name), e('span', {style: {color: MPC.ink2}}, N(Math.round(s.mtd)) + ' m³')),
-    e('div', {style: {height: 7, background: MPC.line2, borderRadius: 4, overflow: 'hidden'}}, e('div', {style: {width: (s.mtd / mx * 100) + '%', height: '100%', background: s.alarms ? MPC.warn : MPC.blue, borderRadius: 4}}))))), {height: '100%'});
+    e('div', {style: {height: 7, background: MPC.line2, borderRadius: 4, overflow: 'hidden'}}, e('div', {style: {width: (s.mtd / mx * 100) + '%', height: '100%', background: s.alarms ? MPC.warn : MPC.blue, borderRadius: 4}})))).concat(o.sites.length > 14 ? [e('div', {key: 'more', style: {fontSize: 10.5, color: MPC.mute}}, 'Top 14 of ' + o.sites.length + ' ' + (gov ? 'facilities' : 'sites') + ' · ' + N(Math.round(o.sites.slice().sort((a, b) => b.mtd - a.mtd).slice(14).reduce((a, x) => a + x.mtd, 0))) + ' m³ in the other ' + (o.sites.length - 14))] : [])), {height: '100%'});
 
   // sites & facilities cards
   const sf = st.orgSite || 'All';
@@ -2760,12 +2840,13 @@ function renderOrgProfile(self, sel) {
   const ms = [].concat(...o.sites.filter(s => sf === 'All' || s.name === sf).map(s => s.bulk.map(b => ({bulk: b, site: s})).concat(s.dom.map(d => ({dom: d, site: s})))));
   const statusPill = s => s === 'Online' ? pill('Online', MPC.okText, MPC.okBg, MPC.ok) : s === 'Offline' ? pill('Offline', MPC.bad, MPC.badBg, MPC.bad) : pill(s, MPC.warnText, MPC.warnBg);
   const meters = card('Meters' + (sf !== 'All' ? ' · ' + sf : ''), MP_IC.gauge, sf !== 'All' ? e('span', {onClick: () => self.setState({orgSite: 'All'}), style: {fontSize: 11, color: MPC.blue, fontWeight: 600, cursor: 'pointer'}}, 'Show all') : e('span', {style: {fontSize: 10.5, color: MPC.mute}}, ms.length + ' meters · bulk rows open the bulk meter profile'),
-    table([th('Meter'), th('Type'), th(gov ? 'Facility' : 'Site'), th('Use'), th('Paid by'), th('Usage MTD', 'right'), th('Balance', 'right'), th('Status', 'right')],
-      ms.map((m, k) => m.bulk ? e('tr', {key: m.bulk.id, onClick: () => openBulk(m.bulk), style: {cursor: 'pointer', background: '#FAFCFE'}},
+    e('div', null, table([th('Meter'), th('Type'), th(gov ? 'Facility' : 'Site'), th('Use'), th('Paid by'), th('Usage MTD', 'right'), th('Balance', 'right'), th('Status', 'right')],
+      (sf === 'All' && ms.length > 40 && !st.orgAllM ? ms.slice(0, 30) : ms).map((m, k) => m.bulk ? e('tr', {key: m.bulk.id, onClick: () => openBulk(m.bulk), style: {cursor: 'pointer', background: '#FAFCFE'}},
           td(e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 6, color: MPC.blue, fontWeight: 600}}, ic(ICON.bulk, 13), m.bulk.id)), td('Bulk ' + m.bulk.size, {color: MPC.blue}), td(m.site.name), td(m.bulk.use + (m.bulk.leak ? ' ⚠' : ''), {color: m.bulk.leak ? MPC.bad : MPC.ink}), td('Account', {color: MPC.mute}),
           td(N(Math.round(m.bulk.mtd)) + ' m³', {align: 'right', bold: true}), td('—', {align: 'right', color: MPC.faint}), td(statusPill(m.bulk.status), {align: 'right'}))
         : e('tr', {key: m.dom.serial + k}, td(m.dom.serial), td('Domestic ' + m.dom.size, {color: MPC.mute}), td(m.site.name), td(m.dom.use), td(m.dom.payer === 'tenant' ? 'Tenant (prepaid)' : m.dom.payer === 'staff' ? 'Staff (prepaid)' : 'Account', {color: m.dom.payer === 'owner' ? MPC.mute : MPC.teal}),
-          td(fmtM3(m.dom.mtd) + ' m³', {align: 'right'}), td(m.dom.bal != null ? P(m.dom.bal) : '—', {align: 'right', color: m.dom.bal != null && m.dom.bal < 0 ? MPC.bad : MPC.ink}), td(statusPill(m.dom.status), {align: 'right'})))), {overflow: 'hidden'});
+          td(fmtM3(m.dom.mtd) + ' m³', {align: 'right'}), td(m.dom.bal != null ? P(m.dom.bal) : '—', {align: 'right', color: m.dom.bal != null && m.dom.bal < 0 ? MPC.bad : MPC.ink}), td(statusPill(m.dom.status), {align: 'right'})))),
+    sf === 'All' && ms.length > 40 ? e('div', {onClick: () => self.setState({orgAllM: !st.orgAllM}), style: {padding: '10px 14px', fontSize: 11.5, fontWeight: 600, color: MPC.blue, cursor: 'pointer', borderTop: '1px solid ' + MPC.line2}}, st.orgAllM ? 'Show first 30' : 'Show all ' + ms.length + ' meters (or click a facility above)') : null), {overflow: 'hidden'});
 
   // billing / budget / invoices
   const inv = months.slice(5).map((mo, k) => { const amt = Math.round(o.monthly[5 + k] * o.rate * 100) / 100, last = k === 6;
@@ -2790,9 +2871,9 @@ function renderOrgProfile(self, sel) {
       e('div', {style: {minWidth: 0}}, e('div', {style: {fontSize: 12, fontWeight: 600}}, c[0]), e('div', {style: {fontSize: 10.5, color: MPC.mute}}, c[1] + ' · ' + c[2] + ' · ' + c[3]))))), {height: '100%'});
   const alerts = [].concat(...o.sites.map(s => s.bulk.filter(b => b.leak).map(b => [CP_IC.alert, MPC.bad, MPC.badBg, 'Night flow at ' + s.name, b.nightFlow.toFixed(2) + ' m³/h on ' + b.id + ' (' + b.use + '), about ' + N(Math.round(b.nightFlow * 24 * 30)) + ' m³ a month', b])
     .concat(s.dom.filter(d => d.status === 'Offline').map(d => [MP_IC.signal, MPC.warnText, MPC.warnBg, d.serial + ' offline', s.name + ' · ' + d.use + ', no uplink for 3 days', null]))));
-  const alertCard = card('Alerts', MP_IC.bell, alerts.length ? pill(alerts.length + ' open', MPC.bad, MPC.badBg) : pill('All clear', MPC.okText, MPC.okBg), alerts.length ? e('div', {style: {display: 'flex', flexDirection: 'column', gap: 8}}, alerts.map((a, k) => e('div', {key: k, onClick: a[5] ? () => openBulk(a[5]) : undefined, style: {display: 'flex', gap: 10, padding: '9px 10px', border: '1px solid ' + MPC.line2, borderRadius: 7, cursor: a[5] ? 'pointer' : 'default'}},
+  const alertCard = card('Alerts', MP_IC.bell, alerts.length ? pill(alerts.length + ' open', MPC.bad, MPC.badBg) : pill('All clear', MPC.okText, MPC.okBg), alerts.length ? e('div', {style: {display: 'flex', flexDirection: 'column', gap: 8}}, alerts.slice(0, st.orgAllA ? 999 : 8).map((a, k) => e('div', {key: k, onClick: a[5] ? () => openBulk(a[5]) : undefined, style: {display: 'flex', gap: 10, padding: '9px 10px', border: '1px solid ' + MPC.line2, borderRadius: 7, cursor: a[5] ? 'pointer' : 'default'}},
     e('span', {style: {width: 28, height: 28, borderRadius: 7, background: a[2], color: a[1], display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none'}}, ic(a[0], 14)),
-    e('div', null, e('div', {style: {fontSize: 11.5, fontWeight: 600}}, a[3]), e('div', {style: {fontSize: 10.5, color: MPC.mute}}, a[4]))))) : empty('No open alerts.'), {height: '100%'});
+    e('div', null, e('div', {style: {fontSize: 11.5, fontWeight: 600}}, a[3]), e('div', {style: {fontSize: 10.5, color: MPC.mute}}, a[4])))).concat(alerts.length > 8 ? [e('div', {key: 'more', onClick: () => self.setState({orgAllA: !st.orgAllA}), style: {fontSize: 11.5, fontWeight: 600, color: MPC.blue, cursor: 'pointer', padding: '2px 2px'}}, st.orgAllA ? 'Show fewer' : 'Show all ' + alerts.length + ' alerts')] : [])) : empty('No open alerts.'), {height: '100%'});
   const docs = gov ? [['Vote authority letter', 1], ['Purchase order / LPO', 1], ['Accounting officer delegation', 1], ['Facility list signed off', o.i % 2 ? 1 : 0]]
     : [['CIPA registration certificate', 1], ['Directors’ Omang copies', 1], ['Tax clearance (BURS)', kycStatus !== 'Expired' ? 1 : 0], ['VAT registration', 1], ['Bank confirmation letter', kycStatus === 'Verified' ? 1 : 0], ['Signed supply agreement', kycStatus === 'Verified' ? 1 : 0]];
   const kycCard = card(gov ? 'Account documents' : 'KYC documents', MP_IC.shield, pill(docs.filter(d => d[1]).length + ' of ' + docs.length, kt[0], kt[1]), e('div', {style: {display: 'flex', flexDirection: 'column', gap: 7}}, docs.map(d => e('div', {key: d[0], style: {display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5}},
@@ -2801,6 +2882,8 @@ function renderOrgProfile(self, sel) {
   return e('div', null, back, header, tiles,
     row([[trend, 2, 520], [split, 1, 300]]),
     row([[siteCards, 1, 600]]),
+    o.sites.some(x => x.real) ? row([[card('Meter map', MP_IC.pin, e('span', {style: {fontSize: 10.5, color: MPC.mute}}, (sf === 'All' ? 'All facilities' : sf) + ' · surveyed coordinates'),
+      e('div', {style: {margin: '-12px -14px'}}, e('div', {ref: el => orgMeterMap(self, el, o, sf), style: {height: 360, background: '#EEF0F2'}})), {overflow: 'hidden'}), 1, 600]]) : null,
     row([[meters, 1, 600]]),
     row([[acct, 1, 340], [invCard, 1.3, 420], [alertCard, 1, 300]]),
     row([[contact, 1, 340], [kycCard, 1, 340]]));
