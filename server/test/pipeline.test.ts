@@ -340,12 +340,13 @@ test('each meter model decodes with its own codec', async () => {
   const sh = decodeLocally(c2, 2, 'sh');
   assert.equal(sh.model, 'sh');
   assert.equal(sh.register_l, 19700);
-  // Kalahari: same frame family, but the SH C2 layout is not assumed; C7 reports decode fully.
+  // Kalahari: SH platform C7 codec. Other function codes are rejected, not guessed at.
   const kal = decodeLocally(c2, 2, 'kalahari');
   assert.equal(kal.model, 'kalahari');
-  assert.equal(kal.crc_ok, true);
+  assert.equal(kal.decoded, false);
+  assert.equal(kal.function_code, '0xC2');
+  assert.match(String(kal.codec_error), /Not a C7 frame/);
   assert.equal(kal.register_l, undefined);
-  assert.equal(kal.meterTime, undefined);
   const kalC7 = decodeLocally(hex(C7_REPORT), 2, 'kalahari');
   assert.equal(kalC7.register_l, 210);
   assert.equal(kalC7.battery_v, 3.7);
@@ -431,4 +432,36 @@ test('replayed events do not overwrite the meter profile or name from ChirpStack
   assert.equal(m.lastObject.model, 'kalahari', 'decoded with the current profile codec');
   await app.close();
   store.close();
+});
+
+test('Kalahari: real C7 report from meter 0026230012, overdraft and hourly packets', async () => {
+  // 30 Nov 2026 14:02 UTC: total 1.3 m3, consumed 1.0 m3 of 0.5 m3 purchased.
+  const out = decodeLocally(hex('68250026230012c701261130160046430000000d8729848903700a0840600000000a61000000059d16'), 2, 'kalahari');
+  assert.equal(out.decoded, true);
+  assert.equal(out.crc_ok, true);
+  assert.equal(out.address, '0026230012');
+  assert.equal(out.meterTime, '2026-11-30 16:00:46');
+  assert.equal(out.register_l, 1300);
+  assert.equal(out.credit_l, -500);
+  assert.equal(out.battery_v, 3.7);
+  assert.equal(out.temperature_c, 29.84);
+  assert.equal(out.valve, 'open');
+  assert.equal(out.netStatus, '2G');
+  assert.ok(typeof out.downC7 === 'string', 'vendor time-sync frame kept');
+  const n = normalise(out);
+  assert.deepEqual(n.alarms, ['negative_credit']);
+
+  // Link message: labelled, no codec error surfaced as data.
+  const link = decodeLocally(hex('ffffbb0800ff'), 223, 'kalahari');
+  assert.equal(link.message_label, 'Link message');
+  assert.equal(link.decoded, false);
+
+  // Two packets: the second, one hour older, becomes a history record.
+  const crc = (loadCodec(codecSource('sh')) as unknown as { calculateCRC8(b: number[]): number }).calculateCRC8;
+  const body = [0x00, 0x26, 0x23, 0x00, 0x12, 0xc7, 0x01, 0x26, 0x11, 0x30, 0x16, 0x00, 0x46, 0x43, 0, 0, 0, 0x0d, 0x29, 0x01, 0x43, 0, 0, 0, 0x0c];
+  const multi = decodeLocally(new Uint8Array([0x68, body.length, ...body, crc(body), 0x16]), 2, 'kalahari');
+  assert.equal(multi.record_count, 2);
+  const hist = multi.history as Record<string, unknown>[];
+  assert.equal(hist[0].hours_ago, 1);
+  assert.equal(hist[0].register_l, 1200);
 });

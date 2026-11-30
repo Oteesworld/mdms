@@ -152,7 +152,7 @@ its own ChirpStack device profile because its payload format differs:
 | Model | Device profile | Codec uploaded to ChirpStack | What it decodes |
 |---|---|---|---|
 | SH Meters (`sh`) | SH Meters (EU868 OTAA) | `codec/lib/sh-frame.js` + `codec/sh-meters.js` | C2 status frames every 4 h (total reading, meter voltage, clock), C7 data reports |
-| Kalahari (`kalahari`) | Kalahari (EU868 OTAA) | `codec/lib/sh-frame.js` + `codec/kalahari.js` | Vendor C7 data reports: total, flow, credit, temperature, battery, valve, alarms, hourly history |
+| Kalahari (`kalahari`) | Kalahari (EU868 OTAA) | `codec/kalahari.js` (SH platform C7 codec, ported from `ProtocolC7ParserImpl`) | C7 data reports: total, flow, purchase/consumption (credit, overdraft), temperature, battery, valve, status bits, multi-packet hourly history, prepared time-sync downlink (`downC7`) |
 | Honeywell (`honeywell`) | Honeywell (EU868 OTAA) | `codec/honeywell.js` (vendor codec, spec V0.1.12) | Daily report on fPort 10: reading, reverse flow, balance, temperature, pressure, two battery voltages, valve, alarms; also readings (11/12), token records (13), versions (121), alarm events (122), token events (123), command replies (201). Downlink commands on fPort 201 (time sync, valve, token, reporting). |
 
 ```bash
@@ -160,6 +160,11 @@ npm run cs -- codec:push                              # upload every model's cod
 npm run cs -- meters:set-model 004a7701240c2033 kalahari   # move a meter to a model's profile
 npm run cs -- meters:import secrets/new.keys.csv --model kalahari   # or a "model" column per row
 ```
+
+The Kalahari codec is the SH platform's C7 file, unchanged; the service flattens its
+`packets` (newest packet = current values, older ones = hourly history) and
+`statusBits` for the dashboard. Its `downC7` time-sync frame is built from the
+network server's clock (UTC), so don't send it as-is to a meter kept on GMT+2.
 
 The Honeywell codec is the vendor's file, unchanged; the service maps its fields to
 the dashboard (readings and balance in 0.1 L, battery = communication-board voltage).

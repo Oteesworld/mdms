@@ -25,9 +25,16 @@ export function codecSource(model: ModelKey = 'sh'): string {
 }
 
 export function loadCodec(source = codecSource()): Codec {
-  const sandbox = { module: { exports: {} as Codec } };
+  const sandbox: Record<string, unknown> & { module: { exports: Partial<Codec> } } = { module: { exports: {} } };
   vm.runInNewContext(source, sandbox, { filename: 'codec.js', timeout: 1000 });
-  return sandbox.module.exports;
+  const ex = sandbox.module.exports;
+  if (typeof ex.decodeUplink === 'function') return ex as Codec;
+  // Plain ChirpStack scripts (no module.exports): take the functions they define.
+  return {
+    decodeUplink: sandbox.decodeUplink as Codec['decodeUplink'],
+    PORTS: sandbox.PORTS as Codec['PORTS'],
+    ...(typeof sandbox.encodeDownlink === 'function' ? { encodeDownlink: sandbox.encodeDownlink } : {}),
+  } as Codec;
 }
 
 const codecs = new Map<ModelKey, Codec>();
@@ -67,7 +74,9 @@ export function decodeLocally(bytes: Uint8Array, fPort: number, model?: ModelKey
     const variables = MODELS[m].variables?.(tzOffsetMin());
     const res = getCodec(m).decodeUplink({ bytes: Array.from(bytes), fPort, variables });
     const data: Record<string, unknown> = { ...(res.data ?? {}), ...(res.errors?.length ? { _errors: res.errors } : {}) };
-    return m === 'honeywell' ? withHoneywellFields(data, fPort) : data;
+    if (m === 'honeywell') return withHoneywellFields(data, fPort);
+    if (m === 'kalahari') return withKalahariFields(res as Record<string, unknown>, fPort, bytes);
+    return data;
   } catch (e) {
     return { port: fPort, raw_hex: Buffer.from(bytes).toString('hex'), decoded: false, _errors: [String(e)] };
   }
@@ -115,6 +124,84 @@ export function withHoneywellFields(d: Record<string, unknown>, fPort: number): 
   return out;
 }
 
+/**
+ * Flattens the SH platform C7 codec (codec/kalahari.js) for the dashboard: the newest
+ * packet's values become top-level numbers, older packets become hourly history
+ * (hours_ago from their packet times), and status bits become 0/1 flags and alarms.
+ * The vendor's own fields (packets, statusBits, downC7, crc...) are kept as they are.
+ */
+export function withKalahariFields(res: Record<string, unknown>, fPort: number, bytes: Uint8Array): Record<string, unknown> {
+  const d = (res.data ?? {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...d, model: 'kalahari', port: fPort, raw_hex: Buffer.from(bytes).toString('hex'), length: bytes.length };
+  out.message_label = MODELS.kalahari.portLabels?.[fPort] ?? `Port ${fPort}`;
+  if (fPort === 223) return { ...out, message: 'link', decoded: false };
+  if (fPort === 0) return { ...out, message: 'mac', decoded: false };
+  const packets = Array.isArray(d.packets) ? (d.packets as Record<string, unknown>[]) : [];
+  if (!packets.length) {
+    // Not a C7 data report (or not an SH frame): the codec returns { error } only.
+    const fc = bytes.length > 7 && bytes[0] === 0x68 ? bytes[bytes[1] === 0xff ? 8 : 7] : null;
+    if (fc != null) {
+      out.function_code = '0x' + fc.toString(16).toUpperCase().padStart(2, '0');
+      out.message_label = fc === 0xc7 ? 'Data report' : `Function ${out.function_code}`;
+    }
+    if (typeof res.error === 'string') out.codec_error = res.error;
+    return { ...out, decoded: false };
+  }
+
+  const toNum = (v: unknown) => (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : v);
+  const RENAME: Record<string, string> = { voltageRTU: 'voltageRtu', voltageMeter: 'voltage', updateTime: 'meterTime' };
+  const flatten = (p: Record<string, unknown>) => {
+    const r: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(p)) {
+      if (k === 'statusBits' || k === 'valveStatus') continue;
+      r[RENAME[k] ?? k] = toNum(v);
+    }
+    const sb = (p.statusBits ?? {}) as Record<string, string>;
+    for (const [k, v] of Object.entries(sb)) {
+      if (k === 'valveStatus') r.valveStatusBit = v; // "Open"/"Closed" per the platform
+      else if (k === 'netStatus') r.netStatus = v; // "2G"/"4G"
+      else r[k] = v === '1' ? 1 : v === '0' ? 0 : toNum(v);
+    }
+    // Valve: the valve-state field (command 39) when sent, else the platform's status bit.
+    const valve = (p.valveStatus as string | undefined) ?? sb.valveStatus;
+    if (valve === 'Open') r.valve = 'open';
+    else if (valve === 'Closed') r.valve = 'closed';
+    const n = (k: string) => (typeof r[k] === 'number' ? (r[k] as number) : null);
+    if (n('totalFlow') !== null) r.register_l = Math.round(n('totalFlow')! * 1e6) / 1000;
+    if (n('currentFlow') !== null) r.flow_lph = Math.round(n('currentFlow')! * 1e6) / 1000;
+    if (n('voltageRtu') !== null) r.battery_v = n('voltageRtu');
+    else if (n('voltage') !== null) r.battery_v = n('voltage');
+    if (n('waterTemperature') !== null) r.temperature_c = n('waterTemperature');
+    if (n('totalPurchase') !== null && n('totalConsumption') !== null) {
+      r.credit_l = Math.round((n('totalPurchase')! - n('totalConsumption')!) * 1e6) / 1000;
+    }
+    if (r.leakageStatus === 1) r.leak = true;
+    if (r.burstAnalysis === 1) r.burst = true;
+    if (r.magneticAttackStatus === 1) r.magnetic = true;
+    if (r.batteryVoltageStatus === 1) r.low_battery = true;
+    return r;
+  };
+
+  const latest = flatten(packets[0]);
+  Object.assign(out, latest);
+  const base = typeof latest.meterTime === 'string' ? Date.parse(latest.meterTime.replace(' ', 'T') + 'Z') : NaN;
+  if (packets.length > 1) {
+    out.history = packets.slice(1).map((p) => {
+      const h = flatten(p);
+      const t = typeof h.meterTime === 'string' ? Date.parse(h.meterTime.replace(' ', 'T') + 'Z') : NaN;
+      return { ...h, hours_ago: Number.isFinite(base) && Number.isFinite(t) ? Math.round((base - t) / 3600_000) : null };
+    });
+  }
+  out.address = d.deviceAddress;
+  out.crc_ok = d.crcValid;
+  out.function_code = typeof d.functionCode === 'string' ? d.functionCode.toUpperCase().replace('0X', '0x') : d.functionCode;
+  out.record_count = packets.length;
+  out.message = 'data_report';
+  out.message_label = 'Data report';
+  out.decoded = true;
+  return out;
+}
+
 /** Values the dashboard understands, pulled out of a decoded object. */
 export interface Normalised {
   registerL: number | null;
@@ -146,6 +233,6 @@ export function normalise(obj: Record<string, unknown>): Normalised {
     batteryV: num(obj.battery_v),
     valve,
     readingType: typeof obj.reading_type === 'string' ? obj.reading_type : null,
-    alarms: [...alarms],
+    alarms: [...alarms, ...(typeof obj.credit_l === 'number' && obj.credit_l < 0 ? ['negative_credit'] : [])],
   };
 }

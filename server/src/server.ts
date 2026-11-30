@@ -104,11 +104,8 @@ function meterView(row: Row, config: Config) {
     valve: row.valve,
     openAlarms: row.open_alarms ?? 0,
     lastObject,
-    meterClockDriftS: meterClockDriftS(
-      (lastObject as Record<string, unknown> | null)?.meterTime,
-      row.last_uplink_at ?? row.last_seen_at,
-      config.timeZone,
-    ),
+    meterTime: row.meter_time ?? null,
+    meterClockDriftS: meterClockDriftS(row.meter_time, row.meter_time_rx, config.timeZone),
   };
 }
 
