@@ -223,6 +223,9 @@ http.createServer(async (req, res) => {
       const count = Math.min(unit === 'day' ? 90 : 168, Math.max(1, Number(u.searchParams.get('count')) || (unit === 'day' ? 30 : 24)));
       if (!store.enabled()) return send(200, {enabled: false, reason: 'DATABASE_URL is not configured on the API service'});
       return send(200, await store.consumption(eui, unit, count)); }
+    const bm = /^\/api\/devices\/([0-9a-fA-F]{16})\/battery$/.exec(u.pathname);
+    if (bm) { if (!store.enabled()) return send(200, {enabled: false, reason: 'DATABASE_URL is not configured on the API service'});
+      return send(200, await store.batteryHistory(bm[1].toLowerCase(), Math.min(90, Math.max(1, Number(u.searchParams.get('days')) || 30)))); }
     const dm = /^\/api\/devices\/([0-9a-fA-F]{16})$/.exec(u.pathname);
     if (dm) { const eui = dm[1].toLowerCase(); return send(200, Object.assign({fetchedAt: new Date().toISOString()}, await cached('dev:' + eui, 20000, () => getDevice(eui)))); }
     send(404, {error: 'Not found'});

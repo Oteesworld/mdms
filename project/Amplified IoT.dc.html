@@ -2077,6 +2077,36 @@ function liveConsLoad(self, unit, force, eui) {
     self.setState(x => ({liveCons: Object.assign({}, x.liveCons || {}, {[key]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
 }
 
+function liveBattLoad(self, force, eui) {
+  const cur = (self.state.liveBatt || {})[eui];
+  if (!force && cur && (cur.status === 'loading' || (cur.at && Date.now() - cur.at < 60000))) return;
+  self.setState(x => ({liveBatt: Object.assign({}, x.liveBatt || {}, {[eui]: Object.assign({}, cur || {}, {status: 'loading'})})}));
+  gwFetch(self, '/api/devices/' + eui + '/battery?days=30', 'batt:' + eui, (err, j) =>
+    self.setState(x => ({liveBatt: Object.assign({}, x.liveBatt || {}, {[eui]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
+}
+
+// Battery voltage over time: meter supply (C2 status frames and C7 reports) and P-B (C7 data reports)
+const BATT_BANDS = [[3.4, 'Good', 'ok'], [3.2, 'Fair', 'warn'], [0, 'Replace soon', 'bad']]; // lithium 3.6 V cell (Li-SOCl2)
+const battBand = v => BATT_BANDS.find(b => v >= b[0]);
+function battChart(pts) {
+  const e = React.createElement, W = 1000, H = 220, L = 44, R = 12, T = 10, B = 28;
+  const t0 = new Date(pts[0].t).getTime(), t1 = Math.max(new Date(pts[pts.length - 1].t).getTime(), t0 + 3600e3);
+  const vals = [].concat(...pts.map(p => [p.supply, p.pB])).filter(v => v != null);
+  const lo = Math.min(3.0, Math.floor(Math.min(...vals) * 10) / 10), hi = Math.max(3.8, Math.ceil(Math.max(...vals) * 10) / 10);
+  const x = t => L + (W - L - R) * (new Date(t).getTime() - t0) / (t1 - t0), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const grid = []; for (let g = Math.ceil(lo * 10) / 10; g <= hi + 1e-9; g += 0.2) grid.push(Math.round(g * 10) / 10);
+  const days = Math.max(1, Math.round((t1 - t0) / 864e5)), step = days > 10 ? 7 : days > 3 ? 2 : 1, ticks = [];
+  for (let k = 0; k <= days; k += step) ticks.push(t0 + k * 864e5);
+  const ser = (key, col, dash) => { const ps = pts.filter(p => p[key] != null); if (!ps.length) return null;
+    return e('g', {key}, ps.length > 1 ? e('polyline', {points: ps.map(p => x(p.t).toFixed(1) + ',' + y(p[key]).toFixed(1)).join(' '), fill: 'none', stroke: col, strokeWidth: 1.8, strokeDasharray: dash || null, strokeLinejoin: 'round'}) : null,
+      ps.map((p, k) => e('circle', {key: k, cx: x(p.t), cy: y(p[key]), r: key === 'pB' ? 3.2 : 2, fill: key === 'pB' ? '#fff' : col, stroke: col, strokeWidth: 1.5}, e('title', null, fmtDT(p.t) + ' · ' + p[key].toFixed(2) + ' V · ' + (key === 'pB' ? 'P-B (data report)' : 'meter supply (' + (p.frame === '0xC2' ? 'status frame' : 'data report') + ')'))))); };
+  return e('svg', {viewBox: '0 0 ' + W + ' ' + H, style: {width: '100%', height: 'auto', display: 'block'}},
+    e('rect', {x: L, width: W - L - R, y: y(Math.min(3.2, hi)), height: Math.max(0, y(lo) - y(Math.min(3.2, hi))), fill: 'rgba(179,38,30,0.05)'}),
+    grid.map(g => e('g', {key: 'g' + g}, e('line', {x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: MPC.line2, strokeDasharray: '3 3'}), e('text', {x: L - 5, y: y(g) + 3, textAnchor: 'end', style: {font: '500 9px ' + MONO, fill: MPC.faint}}, g.toFixed(1) + ' V'))),
+    ticks.map(t => e('text', {key: 't' + t, x: x(t), y: H - 10, textAnchor: 'middle', style: {font: '500 9px ' + MONO, fill: MPC.faint}}, pad2(new Date(t).getDate()) + ' ' + MON[new Date(t).getMonth()])),
+    ser('supply', MPC.blue), ser('pB', MPC.teal));
+}
+
 function liveRowCells(self, b, txt, eui) {
   const L = (self.state.liveDevs || {})[eui], d = L && L.data;
   if (!d) {
@@ -2127,7 +2157,7 @@ const meterAddrOf = d => { const dev = d.device, eui = dev.devEui.toLowerCase();
 function renderLiveMeter(self, eui) {
   eui = eui || LIVE_EUIS[0];
   const e = React.createElement, st = self.state;
-  const {ic, card, pill, kv, empty, th, td, table, bars, line, sigBars} = mpKit();
+  const {ic, card, pill, kv, empty, th, td, table, bars, line, sigBars, battIcon} = mpKit();
   const L = (st.liveDevs || {})[eui] || {status: 'loading'}, d = L.data;
   if (!(st.liveDevs || {})[eui]) setTimeout(() => liveLoad(self, false, eui), 0);
   const back = e('div', {onClick: () => self.setState({meterSel: null}), style: {display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: MPC.blue, cursor: 'pointer', marginBottom: 10}}, ic(MP_IC.back, 14), 'Meter register');
@@ -2136,7 +2166,7 @@ function renderLiveMeter(self, eui) {
     e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 600, color: L.status === 'error' ? MPC.bad : MPC.okText}}, e('span', {style: {width: 8, height: 8, borderRadius: '50%', background: L.status === 'error' ? MPC.bad : MPC.ok}}), L.status === 'error' ? 'Live data unavailable' : 'Live from ChirpStack'),
     e('span', {style: {fontSize: 11.5, color: MPC.mute}}, 'Device ' + eui.toUpperCase()), e('span', {style: {flex: 1}}),
     e('span', {style: {fontSize: 11.5, color: MPC.mute}}, L.status === 'loading' ? 'Refreshing…' : L.at ? 'Updated ' + new Date(L.at).toLocaleTimeString('en-GB') : ''),
-    e('div', {onClick: () => { liveLoad(self, true, eui); liveConsLoad(self, st.lvCons === 'day' ? 'day' : 'interval', true, eui); }, style: {height: 30, padding: '0 11px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', background: '#fff', cursor: 'pointer', fontSize: 11.5, fontWeight: 600, color: MPC.ink2}}, ic(GW_IC.refresh, 14), 'Refresh'));
+    e('div', {onClick: () => { liveLoad(self, true, eui); liveConsLoad(self, st.lvCons === 'day' ? 'day' : 'interval', true, eui); liveBattLoad(self, true, eui); }, style: {height: 30, padding: '0 11px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', background: '#fff', cursor: 'pointer', fontSize: 11.5, fontWeight: 600, color: MPC.ink2}}, ic(GW_IC.refresh, 14), 'Refresh'));
   if (!d) return e('div', null, back, bar, L.status === 'error' ? errBox(L.error) : e('div', {style: {background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8}}, empty('Loading meter ' + eui.toUpperCase() + ' from ChirpStack…')));
 
   const dev = d.device, ups = liveUps(d), last = ups[0], rx0 = last && last.rx && last.rx[0], disp = meterDisplay(d);
@@ -2255,6 +2285,29 @@ function renderLiveMeter(self, eui) {
         : 'A day’s usage is the meter reading at the next midnight minus the reading at that day’s midnight (a reading within 90 minutes of midnight counts). Days without readings near both midnights show only the part that was measured.') + ' Readings stored since ' + fmtDT(cdata.since) + '. Times are ' + cdata.timeZone.replace('_', ' ') + ' local time.'));
   }
   const consCard = card('Water consumption', MP_IC.drop, e('div', {style: {display: 'flex', border: '1px solid ' + MPC.line, borderRadius: 6, overflow: 'hidden'}}, [['interval', 'Every 4 hours'], ['day', 'Daily']].map(o => e('div', {key: o[0], onClick: () => { self.setState({lvCons: o[0]}); liveConsLoad(self, o[0], false, eui); }, style: {padding: '4px 11px', fontSize: 11, fontWeight: cu === o[0] ? 600 : 500, cursor: 'pointer', background: cu === o[0] ? MPC.blue : '#fff', color: cu === o[0] ? '#fff' : MPC.mute}}, o[1]))), consBody, {height: '100%'});
+
+  // battery status & history
+  const BH = (st.liveBatt || {})[eui];
+  if (!BH) setTimeout(() => liveBattLoad(self, false, eui), 0);
+  const bpts = BH && BH.data && BH.data.points || [];
+  const lastV = bpts.filter(p => p.supply != null || p.pB != null).slice(-1)[0], lastPB = bpts.filter(p => p.pB != null).slice(-1)[0], lastSup = bpts.filter(p => p.supply != null).slice(-1)[0];
+  const curV = lastSup ? lastSup.supply : lastPB ? lastPB.pB : null, band = curV != null ? battBand(curV) : null, lowAlarm = !!(lastV && bpts.slice(-6).some(p => p.lowAlarm));
+  const bKey = lastSup ? 'supply' : 'pB', bSer = bpts.filter(p => p[bKey] != null), drift = bSer.length > 1 ? bSer[bSer.length - 1][bKey] - bSer[0][bKey] : null;
+  const bCol = band ? MPC[band[2] === 'ok' ? 'okText' : band[2] === 'warn' ? 'warnText' : 'bad'] : MPC.mute, bBg = band ? MPC[band[2] === 'ok' ? 'okBg' : band[2] === 'warn' ? 'warnBg' : 'badBg'] : MPC.greyBg;
+  const lvl = dev.deviceStatus && dev.deviceStatus.batteryLevel >= 0 ? Math.round(dev.deviceStatus.batteryLevel) + '%' : null;
+  const battCard = card('Battery status & history', MP_IC.battery, band ? pill(lowAlarm ? 'Low-voltage alarm' : band[1], lowAlarm ? MPC.bad : bCol, lowAlarm ? MPC.badBg : bBg) : null,
+    !BH || (BH.status === 'loading' && !BH.data) ? empty('Loading battery history…') : BH.status === 'error' && !BH.data ? errBox(BH.error) : BH.data && !BH.data.enabled ? empty('Battery history needs the API database.') : !bpts.length ? empty('No battery voltage reported in the last 30 days.') :
+    e('div', null,
+      e('div', {style: {display: 'flex', gap: 22, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center'}},
+        e('div', {style: {display: 'flex', alignItems: 'center', gap: 10}}, battIcon(band ? (band[2] === 'ok' ? 85 : band[2] === 'warn' ? 45 : 15) : 0, band ? (band[2] === 'ok' ? MPC.ok : band[2] === 'warn' ? MPC.warn : MPC.bad) : MPC.mute, 40),
+          e('div', null, e('div', {style: {fontSize: 10, color: MPC.faint}}, 'Battery voltage now'), e('div', {style: {fontSize: 17, fontWeight: 600, color: bCol}}, curV != null ? curV.toFixed(2) + ' V' : '—'))),
+        (lastSup ? [['Meter supply', lastSup.supply.toFixed(2) + ' V · ' + fmtDT(lastSup.t)]] : []).concat([['P-B (data report)', lastPB ? lastPB.pB.toFixed(2) + ' V · ' + fmtDT(lastPB.t) : 'None in 30 days'],
+          ['Change over ' + BH.data.days + ' days', drift != null ? (drift >= 0 ? '+' : '−') + Math.abs(drift).toFixed(2) + ' V' : '—'], ['Low-voltage alarm', lowAlarm ? 'Active' : 'Not raised'], ['LoRaWAN battery level', lvl || 'Not reported']])
+          .map(x => e('div', {key: x[0]}, e('div', {style: {fontSize: 10, color: MPC.faint}}, x[0]), e('div', {style: {fontSize: 12.5, fontWeight: 600, marginTop: 2, color: x[0] === 'Low-voltage alarm' && lowAlarm ? MPC.bad : MPC.ink}}, x[1])))),
+      battChart(bpts),
+      e('div', {style: {display: 'flex', gap: 14, marginTop: 8, fontSize: 10.5, color: MPC.mute, flexWrap: 'wrap'}},
+        [[MPC.blue, 'Meter supply voltage', lastSup], [MPC.teal, 'P-B battery voltage (data reports)', lastPB], ['rgba(179,38,30,0.25)', 'Below 3.2 V: plan replacement', true]].filter(l => l[2]).map(l => e('span', {key: l[1], style: {display: 'inline-flex', alignItems: 'center', gap: 5}}, e('span', {style: {width: 9, height: 9, borderRadius: 2, background: l[0]}}), l[1]))),
+      e('div', {style: {marginTop: 8, fontSize: 10.5, color: MPC.mute, lineHeight: 1.5}}, 'Voltages as reported by the meter over the last ' + BH.data.days + ' days (' + N(bpts.length) + ' readings). The meter runs on a 3.6 V lithium cell, which holds an almost flat voltage for most of its life and drops near the end, so the voltage and its trend are shown instead of a percentage. Bands: 3.4 V and above good, 3.2–3.4 V fair, below 3.2 V replace soon. The low-voltage alarm is the meter’s own status bit.')), {height: '100%'});
 
   // meter display parameters
   const shown = disp.filter(x => x.v != null).length;
@@ -2399,6 +2452,7 @@ function renderLiveMeter(self, eui) {
   return e('div', null, back, bar, L.status === 'error' ? errBox(L.error + ' Showing the last data received.') : null, header, notice, valveNotice, staleNotice, tiles,
     row([[dispCard, 1, 640]]),
     row([[consCard, 2, 520], [client, 1, 300]]),
+    row([[battCard, 1, 640]]),
     row([[traffic, 2, 520], [chans, 1, 300]]),
     row([[picture, 1, 280], [dataReport || statusFrame, 1, 340], [counter, 1, 300], [info, 1, 340]]),
     row([[upsTable, 1, 640]]),

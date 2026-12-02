@@ -206,6 +206,16 @@ async function statusFramesSince(devEui, sinceIso) {
   return rows.map(r => ({time: r.received_at.toISOString(), hex: r.hex}));
 }
 
+// Battery voltages the meter reported: P-B (voltageRtu) in C7 data reports and the meter supply voltage
+// (voltage) in C7 reports and C2 status frames, plus the low-voltage alarm bit of the status word.
+async function batteryHistory(devEui, days) {
+  const p = await db(); if (!p) return {enabled: false};
+  const rows = (await p.query(`SELECT received_at, function_code, (object->>'voltageRtu')::float AS p_b, (object->>'voltage')::float AS supply, object->>'voltageStatus' AS low
+    FROM meter_uplinks WHERE dev_eui = $1 AND received_at > now() - ($2 || ' days')::interval AND coalesce(object->>'crc_ok', 'true') <> 'false'
+      AND (object ? 'voltageRtu' OR object ? 'voltage') ORDER BY received_at`, [devEui, String(days)])).rows;
+  return {enabled: true, days, points: rows.map(r => ({t: r.received_at.toISOString(), frame: r.function_code, pB: r.p_b, supply: r.supply, lowAlarm: r.low === '1' || r.low === 'true'}))};
+}
+
 // One pass at start-up: rows stored while a different profile codec was installed get the MDMS decode,
 // their reading columns, and their readings in meter_readings.
 async function renormalize() {
@@ -225,4 +235,4 @@ async function renormalize() {
   return n;
 }
 
-module.exports = {enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
+module.exports = {enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
