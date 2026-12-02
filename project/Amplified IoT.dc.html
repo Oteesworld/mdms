@@ -2085,6 +2085,10 @@ function liveBattLoad(self, force, eui) {
     self.setState(x => ({liveBatt: Object.assign({}, x.liveBatt || {}, {[eui]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
 }
 
+// Live meters linked to a client site (the same link is in that client's site definition)
+const LIVE_ASSIGN = {'004a7701240c2033': {kind: 'business', i: 13, site: 'Gaborone office', use: 'Office meter 1', since: '2026-12-02'}};
+const openLiveMeter = (self, eui) => { self.setState({screen: 'meters', meterSel: {kind: 'live', eui}, orgSel: null, addMeter: false}); liveLoad(self, false, eui); window.scrollTo(0, 0); };
+
 function liveRowCells(self, b, txt, eui) {
   const L = (self.state.liveDevs || {})[eui], d = L && L.data;
   if (!d) {
@@ -2095,7 +2099,7 @@ function liveRowCells(self, b, txt, eui) {
   const ups = liveUps(d), up = ups[0], rx = up && up.rx && up.rx[0], gw = rx && d.gateways[rx.gatewayId];
   const on = liveOnline(d);
   const r = [txt((d.device.tags.serial || d.device.name), {mono: true, bold: true, color: '#00468C'}), txt(d.device.devEui.toUpperCase(), {mono: true, color: '#767E89'}),
-    txt(isHwDev(d) ? 'Honeywell 869531 · live' : 'SH ultrasonic STS · live', {color: '#00468C', bold: true}), txt(d.device.name + ' (unassigned)'), txt('—', {color: '#767E89'}),
+    txt(isHwDev(d) ? 'Honeywell 869531 · live' : 'SH ultrasonic STS · live', {color: '#00468C', bold: true}), txt(LIVE_ASSIGN[eui] ? orgModel(LIVE_ASSIGN[eui].kind, LIVE_ASSIGN[eui].i).name + ' · ' + LIVE_ASSIGN[eui].site : d.device.name + ' (unassigned)', {bold: !!LIVE_ASSIGN[eui]}), txt('—', {color: '#767E89'}),
     txt(gw ? gw.name : (rx ? rx.gatewayId : '—'), {mono: true}),
     txt(rx ? rx.rssi + ' / SF' + (up.sf || '') : '—', {mono: true, align: 'right', color: rx && rx.rssi < -105 ? '#965A00' : '#181D23'}),
     txt((() => { if (isHwDev(d)) { const s0 = d.device.deviceStatus; return s0 && s0.batteryLevel >= 0 ? Math.round(s0.batteryLevel) + '%' : 'n/a'; } const c = liveUpsWithReport(d).find(isC7); return c && isLive(c.time) && typeof c.object.voltageRtu === 'number' ? c.object.voltageRtu.toFixed(2) + ' V' : 'n/a'; })(), {mono: true, align: 'right', color: '#767E89'}),
@@ -2213,7 +2217,17 @@ function renderLiveMeter(self, eui) {
       return pct != null ? kv('Valve', pct + '% open · ' + fmtDT(hw.time).slice(0, 18), {color: pct === 0 ? MPC.bad : MPC.okText}) : kv('Valve', vi ? (vi.state === 'open' ? 'Open' : 'Closed') + ' · ' + (vi.sinceKnown ? 'since ' : 'at least since ') + fmtMs(vi.since).slice(0, 18) : 'Not reported', {color: vi ? (vi.state === 'open' ? MPC.okText : MPC.bad) : MPC.mute}); })()), {height: '100%'});
 
   // client
-  const client = card('Client details', MP_IC.user, pill('Unassigned', MPC.warnText, MPC.warnBg), e('div', null,
+  const LA = LIVE_ASSIGN[eui], lo = LA && orgModel(LA.kind, LA.i), lsite = lo && lo.sites.find(x => x.name === LA.site);
+  const openClient = () => { self.setState({screen: LA.kind, orgSel: {kind: LA.kind, i: LA.i}, orgSite: LA.site, meterSel: null}); window.scrollTo(0, 0); };
+  const client = LA ? card('Client details', MP_IC.user, pill('Assigned', MPC.okText, MPC.okBg), e('div', null,
+    e('div', {onClick: openClient, style: {display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, cursor: 'pointer'}}, e('span', {style: {width: 38, height: 38, borderRadius: 8, background: MPC.blueSoft, color: MPC.blue, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none'}}, ic(ORG_IC[lo.icon] || ORG_IC.office, 18)),
+      e('div', {style: {minWidth: 0}}, e('div', {style: {fontSize: 13, fontWeight: 600, color: MPC.blue}}, lo.name), e('div', {style: {fontSize: 11, color: MPC.mute}}, (LA.kind === 'gov' ? 'Vote ' : 'Account ') + lo.id + ' · ' + lo.sector))),
+    e('div', {style: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 12px'}},
+      kv('Site', LA.site), kv('Location', lsite ? lsite.suburb : '—'), kv('Meter use', LA.use), kv('Paid by', 'Account (' + lo.terms + ')'),
+      kv('Contact', (lo.contacts ? lo.contacts[0][0] + ', ' + lo.contacts[0][1] : lo.contact[0])), kv('Phone', lo.contacts ? lo.contacts[0][2] : '—'),
+      kv('Assigned', pad2(+LA.since.slice(8, 10)) + ' ' + MON[+LA.since.slice(5, 7) - 1] + ' ' + LA.since.slice(0, 4)), kv('KYC', 'Verified', {color: MPC.okText})),
+    e('div', {style: {display: 'flex', gap: 8, marginTop: 12}}, e('div', {onClick: openClient, style: {height: 32, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, background: MPC.blue, color: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer'}}, ic(MP_IC.user, 14), 'Open client profile'))), {height: '100%'})
+  : card('Client details', MP_IC.user, pill('Unassigned', MPC.warnText, MPC.warnBg), e('div', null,
     e('div', {style: {display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10}}, e('span', {style: {width: 38, height: 38, borderRadius: '50%', background: MPC.greyBg, color: MPC.mute, display: 'flex', alignItems: 'center', justifyContent: 'center'}}, ic(MP_IC.user, 18)),
       e('div', null, e('div', {style: {fontSize: 13, fontWeight: 600}}, 'No client linked'), e('div', {style: {fontSize: 11, color: MPC.mute}}, 'ChirpStack name: ' + dev.name))),
     e('div', {style: {fontSize: 11.5, color: MPC.ink2, lineHeight: 1.5}}, 'This meter is on the network but not yet linked to a client account or property in the MDMS, so credit and purchase history are not available.'),
@@ -2580,7 +2594,7 @@ const ORG_DEFS = {
       ['Staff housing', 'Housing', 'Block 9', [['Housing estate inlet', 'DN50']], [1, 2, 3, 4, 5, 6].map(k => ['Staff house ' + k, 'staff'])]]},
     13: {sector: 'Technology · IoT & smart metering', icon: 'office', terms: '30-day account', contact: ['Brain Moilwa', 'IT Manager'],
       contacts: [['Brain Moilwa', 'IT Manager', '+267 72 266 469', 'moilwa@leeroysystems.co.bw'], ['Thabiso Motshegwa', 'Technical Manager', '+267 72 266 879', 'motshegwat@leeroysystems.co.bw']], sites: [
-      ['Gaborone office', 'Office', 'Gaborone', [['Office main inlet', 'DN50']], [['Office meter 1', 'owner'], ['Office meter 2', 'owner']]],
+      ['Gaborone office', 'Office', 'Gaborone', [['Office main inlet', 'DN50']], [['Office meter 1', 'owner', null, {liveEui: '004a7701240c2033', serial: '0026230012'}], ['Office meter 2', 'owner']]],
       ['Palapye office', 'Office', 'Palapye', [], [['Office meter', 'owner']]],
       ['Francistown office', 'Office', 'Francistown', [], [['Office meter', 'owner']]]]}
   },
@@ -2635,7 +2649,8 @@ function orgModel(kind, i) {
     site.dom = s[4].map((d, di) => { const rr = rnd(hashStr(o.id + s[0] + di)), use = Array.isArray(d) ? d[0] : d, payer = Array.isArray(d) ? d[1] : 'owner';
       const mtd = Math.round((payer === 'tenant' ? 8 + rr() * 60 : payer === 'staff' ? 6 + rr() * 9 : 10 + rr() * 40) * 10) / 10;
       const st = rr() < 0.08 ? 'Offline' : rr() < 0.12 ? 'Low batt' : 'Online';
-      const real = Array.isArray(d) && d[2];
+      const real = Array.isArray(d) && d[2], live = Array.isArray(d) && d[3];
+      if (live) return {serial: live.serial, liveEui: live.liveEui, model: 'SH Kalahari (live)', use, payer, size: 'DN15', mtd: 0, status: 'Live', bal: null};
       return {serial: real ? real[1] : 'WM-' + (300000 + (hashStr(o.id + s[0] + use) % 90000)), model: real ? 'Lesira prepaid' : null, fw: real ? real[2] : null, lat: real ? real[3] : null, lng: real ? real[4] : null, tested: real ? real[5] : null, use, payer, size: use.indexOf('Kitchen') >= 0 || use.indexOf('hostel') >= 0 || use.indexOf('Hostel') >= 0 ? 'DN20' : 'DN15', mtd, status: st,
         bal: payer === 'tenant' ? Math.round((rr() * 900 - 120) * 100) / 100 : null}; });
     site.mtd = site.bulk.length ? site.bulk.reduce((a, b) => a + b.mtd, 0) : site.dom.reduce((a, d) => a + d.mtd, 0);
@@ -2742,7 +2757,7 @@ function renderBulkProfile(self, id) {
     e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 8}}, tab === 'Hourly' ? 'Litres per hour today. Dashed line: average.' : tab === 'Daily' ? 'm³ per day, last 30 days. Light bar: today so far.' : 'm³ per month, Sep 2025 – Aug 2026 (August so far).')), {height: '100%'});
 
   // reconciliation
-  const subs = site.dom, subSum = Math.round(bm.mtd * (1 - bm.unacc / 100) * 10) / 10;
+  const subs = site.dom.filter(d => !d.liveEui), subSum = Math.round(bm.mtd * (1 - bm.unacc / 100) * 10) / 10;
   const tot = subs.reduce((a, d) => a + d.mtd, 0) || 1;
   const recon = card('Bulk vs sub-meters (month to date)', MP_IC.signal, pill(bm.fire ? 'Fire line' : bm.unacc > 12 ? 'High loss' : 'Balanced', bm.fire ? MPC.grey : bm.unacc > 12 ? MPC.bad : MPC.okText, bm.fire ? MPC.greyBg : bm.unacc > 12 ? MPC.badBg : MPC.okBg),
     bm.fire ? empty('This bulk meter feeds the fire system only, so it has no sub-meters to reconcile.') : e('div', null,
@@ -2889,6 +2904,8 @@ function renderOrgProfile(self, sel) {
       (sf === 'All' && ms.length > 40 && !st.orgAllM ? ms.slice(0, 30) : ms).map((m, k) => m.bulk ? e('tr', {key: m.bulk.id, onClick: () => openBulk(m.bulk), style: {cursor: 'pointer', background: '#FAFCFE'}},
           td(e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 6, color: MPC.blue, fontWeight: 600}}, ic(ICON.bulk, 13), m.bulk.id)), td('Bulk ' + m.bulk.size, {color: MPC.blue}), td(m.site.name), td(m.bulk.use + (m.bulk.leak ? ' ⚠' : ''), {color: m.bulk.leak ? MPC.bad : MPC.ink}), td('Account', {color: MPC.mute}),
           td(N(Math.round(m.bulk.mtd)) + ' m³', {align: 'right', bold: true}), td('—', {align: 'right', color: MPC.faint}), td(statusPill(m.bulk.status), {align: 'right'}))
+        : m.dom.liveEui ? e('tr', {key: m.dom.serial + k, onClick: () => openLiveMeter(self, m.dom.liveEui), style: {cursor: 'pointer', background: '#F5F9FD'}}, td(e('span', {style: {color: MPC.blue, fontWeight: 600}}, m.dom.serial)), td('Domestic DN15 · live', {color: MPC.blue}), td(m.site.name), td(m.dom.use), td('Account', {color: MPC.mute}),
+          td('Live data', {align: 'right', color: MPC.blue}), td('—', {align: 'right', color: MPC.faint}), td(pill('Live', MPC.blue, MPC.blueSoft), {align: 'right'}))
         : e('tr', {key: m.dom.serial + k}, td(m.dom.serial), td('Domestic ' + m.dom.size, {color: MPC.mute}), td(m.site.name), td(m.dom.use), td(m.dom.payer === 'tenant' ? 'Tenant (prepaid)' : m.dom.payer === 'staff' ? 'Staff (prepaid)' : 'Account', {color: m.dom.payer === 'owner' ? MPC.mute : MPC.teal}),
           td(fmtM3(m.dom.mtd) + ' m³', {align: 'right'}), td(m.dom.bal != null ? P(m.dom.bal) : '—', {align: 'right', color: m.dom.bal != null && m.dom.bal < 0 ? MPC.bad : MPC.ink}), td(statusPill(m.dom.status), {align: 'right'})))),
     sf === 'All' && ms.length > 40 ? e('div', {onClick: () => self.setState({orgAllM: !st.orgAllM}), style: {padding: '10px 14px', fontSize: 11.5, fontWeight: 600, color: MPC.blue, cursor: 'pointer', borderTop: '1px solid ' + MPC.line2}}, st.orgAllM ? 'Show first 30' : 'Show all ' + ms.length + ' meters (or click a facility above)') : null), {overflow: 'hidden'});
