@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS meters (
   last_object     TEXT,
   last_uplink_at  TEXT,     -- when last_object was received
   meter_time      TEXT,     -- the meter's own clock from its latest frame that carried one
-  meter_time_rx   TEXT      -- when that frame was received
+  meter_time_rx   TEXT,     -- when that frame was received
+  state_json      TEXT      -- latest known value of every decoded field, with when it arrived
 );
 
 CREATE TABLE IF NOT EXISTS uplinks (
@@ -129,6 +130,7 @@ export class Store {
     if (!meterCols.has('last_uplink_at')) this.db.exec(`ALTER TABLE meters ADD COLUMN last_uplink_at TEXT`);
     if (!meterCols.has('meter_time')) this.db.exec(`ALTER TABLE meters ADD COLUMN meter_time TEXT`);
     if (!meterCols.has('meter_time_rx')) this.db.exec(`ALTER TABLE meters ADD COLUMN meter_time_rx TEXT`);
+    if (!meterCols.has('state_json')) this.db.exec(`ALTER TABLE meters ADD COLUMN state_json TEXT`);
     if (!cols('device_events').has('dedup_key')) {
       this.db.exec(`ALTER TABLE device_events ADD COLUMN dedup_key TEXT`);
       this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS device_events_dedup ON device_events (dedup_key)`);
@@ -222,6 +224,28 @@ export class Store {
         m.devEui,
       );
     }
+  }
+
+  /**
+   * Merge decoded fields into the meter's latest known state. A field keeps its value
+   * until a newer message carries it again, so parameters that only some messages
+   * include (flow, recharge, limits) stay visible. Older replays never overwrite.
+   */
+  mergeState(devEui: string, fields: Record<string, unknown>, at: string) {
+    const row = this.get(`SELECT state_json FROM meters WHERE dev_eui = ?`, devEui);
+    let state: { values: Record<string, unknown>; at: Record<string, string> } = { values: {}, at: {} };
+    try {
+      if (row?.state_json) state = JSON.parse(String(row.state_json));
+    } catch {
+      /* start over */
+    }
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === undefined || v === null || typeof v === 'object') continue;
+      if (state.at[k] && state.at[k] > at) continue;
+      state.values[k] = v;
+      state.at[k] = at;
+    }
+    this.run(`UPDATE meters SET state_json = ? WHERE dev_eui = ?`, JSON.stringify(state), devEui);
   }
 
   upsertGateway(g: {

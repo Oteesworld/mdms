@@ -54,6 +54,29 @@ export function meterClockDriftS(meterTime: unknown, receivedAt: unknown, timeZo
   return Math.round((meterUtc - rx) / 1000);
 }
 
+/** The meter's display parameters with their latest known values (null = never reported). */
+function displayFor(row: Row) {
+  const k = modelForProfile(row.device_profile as string | null);
+  if (!k) return null;
+  let state: { values: Record<string, unknown>; at: Record<string, string> } = { values: {}, at: {} };
+  try {
+    if (row.state_json) state = JSON.parse(String(row.state_json));
+  } catch {
+    /* empty */
+  }
+  return MODELS[k].display.map((p) => {
+    let v = state.values[p.key];
+    if (typeof v === 'string' && p.part) {
+      const [d, t] = v.split(/[ _T]/);
+      v = p.part === 'date' ? d : t;
+    } else if (typeof v === 'number') {
+      const scaled = v * (p.scale ?? 1);
+      v = p.decimals != null ? Number(scaled.toFixed(p.decimals)) : scaled;
+    }
+    return { page: p.page ?? null, label: p.label, unit: p.unit ?? null, value: v ?? null, at: state.at[p.key] ?? null };
+  });
+}
+
 function meterView(row: Row, config: Config) {
   let lastObject: unknown = null;
   try {
@@ -105,6 +128,7 @@ function meterView(row: Row, config: Config) {
     openAlarms: row.open_alarms ?? 0,
     lastObject,
     meterTime: row.meter_time ?? null,
+    display: displayFor(row),
     meterClockDriftS: meterClockDriftS(row.meter_time, row.meter_time_rx, config.timeZone),
   };
 }
@@ -275,7 +299,8 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
         devEui,
         from.toISOString(),
       ) as { readAt: string; registerL: number }[];
-      return usageBuckets(rows, interval, config.timeZone, from, to);
+      const first = store.get(`SELECT MIN(read_at) AS t FROM readings WHERE dev_eui = ? AND register_l IS NOT NULL`, devEui)?.t ?? null;
+      return { ...usageBuckets(rows, interval, config.timeZone, from, to), historyFrom: first };
     },
   );
 
