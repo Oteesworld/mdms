@@ -465,3 +465,17 @@ test('Kalahari: real C7 report from meter 0026230012, overdraft and hourly packe
   assert.equal(hist[0].hours_ago, 1);
   assert.equal(hist[0].register_l, 1200);
 });
+
+test('Kalahari ChirpStack script always returns data (no UPLINK_CODEC errors)', () => {
+  const c = loadCodec(codecSource('kalahari'));
+  const link = c.decodeUplink({ bytes: Array.from(hex('ffffbb0800ff')), fPort: 223 });
+  assert.equal((link.data as Record<string, unknown>).frameType, 'link');
+  const c2 = c.decodeUplink({ bytes: Array.from(hex('68202606001521c2000000c500000070036503400800000000000000130116100122c216')), fPort: 2 });
+  assert.match(String((c2.data as Record<string, unknown>).codecError), /Not a C7 frame/);
+  assert.equal('error' in c2, false);
+  // C7 reports are passed through from the vendor codec unchanged.
+  const c7 = c.decodeUplink({ bytes: Array.from(hex('68250026230012c701261130160046430000000d8729848903700a0840600000000a61000000059d16')), fPort: 2 });
+  assert.equal((c7.data as { packets: { totalFlow: string }[] }).packets[0].totalFlow, '1.3');
+  // The dashboard still reads the reason for frames the codec rejects.
+  assert.match(String(decodeLocally(hex('68202606001521c2000000c500000070036503400800000000000000130116100122c216'), 2, 'kalahari').codec_error), /Not a C7 frame/);
+});
