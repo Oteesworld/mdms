@@ -108,12 +108,12 @@ export class Ingestor extends EventEmitter {
 
     // Prefer what ChirpStack decoded with the device-profile codec; fall back to
     // running the same codec here (e.g. if the profile has no codec yet).
-    // Decode with this repo's codec (the same file ChirpStack runs, but always the
-    // current version) and lay it over whatever ChirpStack decoded.
-    const object = {
-      ...(ev.object && typeof ev.object === 'object' ? ev.object : {}),
-      ...(fPort != null ? decodeLocally(bytes, fPort, this.modelFor(devEui, ev.deviceInfo.deviceProfileName)) : {}),
-    };
+    // Decode with this repo's codec (the same scripts ChirpStack runs, always the
+    // current version). ChirpStack's object is only the fallback: when it was decoded
+    // by an older codec its fields would otherwise linger next to the new ones.
+    const local = fPort != null ? decodeLocally(bytes, fPort, this.modelFor(devEui, ev.deviceInfo.deviceProfileName)) : null;
+    const csObject = ev.object && typeof ev.object === 'object' ? ev.object : {};
+    const object: Record<string, unknown> = local && local.decoded === true && !local._errors ? local : { ...csObject, ...(local ?? {}) };
     const n = normalise(object);
 
     const best = [...(ev.rxInfo ?? [])].sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999))[0];
@@ -195,6 +195,13 @@ export class Ingestor extends EventEmitter {
           h.creditL,
           ev.fCnt ?? null,
         );
+      }
+
+      // Latest known value of every parameter (link and MAC frames carry none).
+      if (object.message !== 'link' && object.message !== 'mac' && object.decoded !== false) {
+        s.mergeState(devEui, object, receivedAt);
+      } else if (typeof object.meterTime === 'string') {
+        s.mergeState(devEui, { meterTime: object.meterTime, totalFlow: object.totalFlow, register_l: object.register_l, voltage: object.voltage }, receivedAt);
       }
 
       // Keep the meter's clock from frames that carry it (link frames don't).

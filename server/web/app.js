@@ -382,7 +382,12 @@ async function loadUsage(devEui) {
   const note = interval === 'hour' && u.readingSpacingH && u.readingSpacingH > 1.5
     ? `<div class="note">This meter reports about every ${fmt(u.readingSpacingH, 0)} h, so each bar holds the water used since its previous report, and the hours between show 0. Hourly bars become exact once the meter sends data reports (key code 11111).</div>`
     : '';
-  box.innerHTML = `<div class="usage-sum"><b>${esc(litres(u.totalL))}</b> used, ${period} <span class="muted">· ${esc(u.timeZone.replace('_', ' '))} time</span></div>${usageBars(u)}${note}`;
+  // History only covers what this dashboard has received; say so when it starts inside the period.
+  const startsLate = u.historyFrom && Date.parse(u.historyFrom) > Date.parse(u.from) + 3600_000;
+  const histNote = startsLate
+    ? `<div class="muted" style="font-size:11.5px;margin-top:6px">Readings start ${esc(dateTime(u.historyFrom))}, when this dashboard first received data from the meter. Earlier use isn't shown: ChirpStack only replays a meter's last few messages, so history builds up while the service runs.</div>`
+    : '';
+  box.innerHTML = `<div class="usage-sum"><b>${esc(litres(u.totalL))}</b> used, ${period} <span class="muted">· ${esc(u.timeZone.replace('_', ' '))} time</span></div>${usageBars(u)}${note}${histNote}`;
   wireBars(box);
 }
 
@@ -446,6 +451,13 @@ async function openMeter(devEui, refresh = false) {
     </div>
     ${Math.abs(m.meterClockDriftS ?? 0) >= 3600 ? `<div class="note">The meter's clock is ${esc(driftText(m.meterClockDriftS))} local time (${esc(TZ_LABEL)}). Set it in SQCOMM: ParaSet → Wakeup → tick <b>Time</b> → Write. Readings here are timed by the network, so the dashboard is unaffected, but the meter's own hourly records and display use its clock.</div>` : ''}
     </section>
+    ${m.display ? `<section><div class="h4row"><h4>${m.display.some((p) => p.page) ? 'Meter display' : 'Meter parameters'}</h4><span class="muted" style="font-size:11.5px">latest value of each, from any message</span></div>
+      <div class="disp">${m.display.map((p) => `<div class="dp ${p.value == null ? 'none' : ''}" title="${p.at ? `Reported ${esc(dateTime(p.at))}` : 'Not in any message from this meter yet'}">
+        ${p.page ? `<span class="pg">${esc(p.page)}</span>` : ''}<span class="dl">${esc(p.label)}</span>
+        <b>${p.value == null ? '–' : `${esc(typeof p.value === 'number' ? p.value.toLocaleString('en-BW', { maximumFractionDigits: 3 }) : p.value)}${p.unit ? ` <small>${esc(p.unit)}</small>` : ''}`}</b>
+        <span class="da">${p.at ? esc(ago(p.at)) : 'not reported'}</span></div>`).join('')}</div>
+      ${m.display.some((p) => p.value == null) && m.model !== 'Honeywell' ? `<div class="muted" style="font-size:11.5px;margin-top:8px">Pages marked "not reported" are not in this meter's LoRaWAN messages; they show on the meter itself (and in SQCOMM).</div>` : ''}
+    </section>` : ''}
     <section><div class="h4row"><h4>Water usage</h4>
       <div class="chips seg" id="usage-seg">${[['day', 'Daily'], ['hour', 'Hourly']].map(([v, l]) => `<button class="chip ${usageState.interval === v ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div></div>
       <div id="usage"><div class="muted">Loading…</div></div></section>

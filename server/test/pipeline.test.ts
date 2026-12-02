@@ -479,3 +479,29 @@ test('Kalahari ChirpStack script always returns data (no UPLINK_CODEC errors)', 
   // The dashboard still reads the reason for frames the codec rejects.
   assert.match(String(decodeLocally(hex('68202606001521c2000000c500000070036503400800000000000000130116100122c216'), 2, 'kalahari').codec_error), /Not a C7 frame/);
 });
+
+test('meter display keeps the latest value of every page across messages', async () => {
+  const { app, store } = await setup();
+  const { MODELS } = await import('../src/models.ts');
+  store.ensureMeter({ devEui: DEV, name: 'Kalahari test', deviceProfile: MODELS.kalahari.profileName });
+  const send = (h: string, fPort: number, t: string) =>
+    app.inject({ method: 'POST', url: '/integrations/chirpstack?event=up', payload: upEvent({ time: t, fPort, data: Buffer.from(h, 'hex').toString('base64') }) });
+  // C7 report (total 1.3 m3, temperature, battery, consumption, purchase), then a link message.
+  await send('68250026230012c701261130160046430000000d8729848903700a0840600000000a61000000059d16', 2, '2026-11-30T14:02:20Z');
+  await send('ffffb50900ff', 223, '2026-11-30T14:21:17Z');
+  const m = (await app.inject({ url: `/api/meters/${DEV}` })).json().meter;
+  const page = (p: string) => m.display.find((d: { page: string }) => d.page === p);
+  assert.equal(m.display.length, 14);
+  assert.equal(page('P-0').value, 1.3);
+  assert.equal(page('P-2').value, -0.5, 'remaining volume in m3 (overdraft)');
+  assert.equal(page('P-3').value, 1);
+  assert.equal(page('P-4').value, 0.5);
+  assert.equal(page('P-A').value, 29.84);
+  assert.equal(page('P-B').value, 3.7);
+  assert.equal(page('P-C').value, '2026-11-30');
+  assert.equal(page('P-D').value, '16:00:46');
+  assert.equal(page('P-6').value, null, 'not in the LoRaWAN reports');
+  assert.equal(m.lastObject.message, 'link', 'the last message was the link frame, yet the display is complete');
+  await app.close();
+  store.close();
+});
