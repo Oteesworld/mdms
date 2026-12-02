@@ -1386,7 +1386,7 @@ function mpKit() {
       e('polygon', {points: x(0) + ',' + (H - 16) + ' ' + pts + ' ' + x(vals.length - 1) + ',' + (H - 16), fill: o.fill}),
       e('polyline', {points: pts, fill: 'none', stroke: o.color, strokeWidth: 1.8, strokeLinejoin: 'round'}),
       vals.map((v, k) => (o.dots || k === vals.length - 1) ? e('circle', {key: k, cx: x(k), cy: y(v), r: k === vals.length - 1 ? 3.2 : 2.2, fill: '#fff', stroke: o.color, strokeWidth: 1.5}, e('title', null, labels[k] + ' · ' + v + o.unit)) : null),
-      labels.map((l, k) => k % (o.every || 1) === 0 ? e('text', {key: 'l' + k, x: x(k), y: H - 3, textAnchor: 'middle', style: {font: '500 8.5px ' + MONO, fill: MPC.faint}}, l) : null));
+      labels.map((l, k) => k % (o.every || 1) === 0 ? e('text', {key: 'l' + k, x: x(k), y: H - 3, textAnchor: k === 0 ? 'start' : k === labels.length - 1 ? 'end' : 'middle', style: {font: '500 8.5px ' + MONO, fill: MPC.faint}}, l) : null));
   };
   const sigBars = rssi => { const q = rssi > -95 ? 4 : rssi > -105 ? 3 : rssi > -112 ? 2 : 1, col = q >= 3 ? MPC.ok : q === 2 ? MPC.warn : MPC.bad;
     return e('span', {style: {display: 'inline-flex', alignItems: 'flex-end', gap: 2, height: 13}, title: q + ' of 4'}, [1, 2, 3, 4].map(k => e('span', {key: k, style: {width: 3, height: 3 + k * 2.5, borderRadius: 1, background: k <= q ? col : '#D9DDE2'}}))); };
@@ -2085,28 +2085,6 @@ function liveBattLoad(self, force, eui) {
     self.setState(x => ({liveBatt: Object.assign({}, x.liveBatt || {}, {[eui]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
 }
 
-// Battery voltage over time: meter supply (C2 status frames and C7 reports) and P-B (C7 data reports)
-const BATT_BANDS = [[3.4, 'Good', 'ok'], [3.2, 'Fair', 'warn'], [0, 'Replace soon', 'bad']]; // lithium 3.6 V cell (Li-SOCl2)
-const battBand = v => BATT_BANDS.find(b => v >= b[0]);
-function battChart(pts) {
-  const e = React.createElement, W = 1000, H = 220, L = 44, R = 12, T = 10, B = 28;
-  const t0 = new Date(pts[0].t).getTime(), t1 = Math.max(new Date(pts[pts.length - 1].t).getTime(), t0 + 3600e3);
-  const vals = [].concat(...pts.map(p => [p.supply, p.pB])).filter(v => v != null);
-  const lo = Math.min(3.0, Math.floor(Math.min(...vals) * 10) / 10), hi = Math.max(3.8, Math.ceil(Math.max(...vals) * 10) / 10);
-  const x = t => L + (W - L - R) * (new Date(t).getTime() - t0) / (t1 - t0), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-  const grid = []; for (let g = Math.ceil(lo * 10) / 10; g <= hi + 1e-9; g += 0.2) grid.push(Math.round(g * 10) / 10);
-  const days = Math.max(1, Math.round((t1 - t0) / 864e5)), step = days > 10 ? 7 : days > 3 ? 2 : 1, ticks = [];
-  for (let k = 0; k <= days; k += step) ticks.push(t0 + k * 864e5);
-  const ser = (key, col, dash) => { const ps = pts.filter(p => p[key] != null); if (!ps.length) return null;
-    return e('g', {key}, ps.length > 1 ? e('polyline', {points: ps.map(p => x(p.t).toFixed(1) + ',' + y(p[key]).toFixed(1)).join(' '), fill: 'none', stroke: col, strokeWidth: 1.8, strokeDasharray: dash || null, strokeLinejoin: 'round'}) : null,
-      ps.map((p, k) => e('circle', {key: k, cx: x(p.t), cy: y(p[key]), r: key === 'pB' ? 3.2 : 2, fill: key === 'pB' ? '#fff' : col, stroke: col, strokeWidth: 1.5}, e('title', null, fmtDT(p.t) + ' · ' + p[key].toFixed(2) + ' V · ' + (key === 'pB' ? 'P-B (data report)' : 'meter supply (' + (p.frame === '0xC2' ? 'status frame' : 'data report') + ')'))))); };
-  return e('svg', {viewBox: '0 0 ' + W + ' ' + H, style: {width: '100%', height: 'auto', display: 'block'}},
-    e('rect', {x: L, width: W - L - R, y: y(Math.min(3.2, hi)), height: Math.max(0, y(lo) - y(Math.min(3.2, hi))), fill: 'rgba(179,38,30,0.05)'}),
-    grid.map(g => e('g', {key: 'g' + g}, e('line', {x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: MPC.line2, strokeDasharray: '3 3'}), e('text', {x: L - 5, y: y(g) + 3, textAnchor: 'end', style: {font: '500 9px ' + MONO, fill: MPC.faint}}, g.toFixed(1) + ' V'))),
-    ticks.map(t => e('text', {key: 't' + t, x: x(t), y: H - 10, textAnchor: 'middle', style: {font: '500 9px ' + MONO, fill: MPC.faint}}, pad2(new Date(t).getDate()) + ' ' + MON[new Date(t).getMonth()])),
-    ser('supply', MPC.blue), ser('pB', MPC.teal));
-}
-
 function liveRowCells(self, b, txt, eui) {
   const L = (self.state.liveDevs || {})[eui], d = L && L.data;
   if (!d) {
@@ -2291,23 +2269,31 @@ function renderLiveMeter(self, eui) {
   if (!BH) setTimeout(() => liveBattLoad(self, false, eui), 0);
   const bpts = BH && BH.data && BH.data.points || [];
   const lastV = bpts.filter(p => p.supply != null || p.pB != null).slice(-1)[0], lastPB = bpts.filter(p => p.pB != null).slice(-1)[0], lastSup = bpts.filter(p => p.supply != null).slice(-1)[0];
-  const curV = lastSup ? lastSup.supply : lastPB ? lastPB.pB : null, band = curV != null ? battBand(curV) : null, lowAlarm = !!(lastV && bpts.slice(-6).some(p => p.lowAlarm));
+  const curV = lastSup ? lastSup.supply : lastPB ? lastPB.pB : null, lowAlarm = !!(lastV && bpts.slice(-6).some(p => p.lowAlarm));
   const bKey = lastSup ? 'supply' : 'pB', bSer = bpts.filter(p => p[bKey] != null), drift = bSer.length > 1 ? bSer[bSer.length - 1][bKey] - bSer[0][bKey] : null;
-  const bCol = band ? MPC[band[2] === 'ok' ? 'okText' : band[2] === 'warn' ? 'warnText' : 'bad'] : MPC.mute, bBg = band ? MPC[band[2] === 'ok' ? 'okBg' : band[2] === 'warn' ? 'warnBg' : 'badBg'] : MPC.greyBg;
-  const lvl = dev.deviceStatus && dev.deviceStatus.batteryLevel >= 0 ? Math.round(dev.deviceStatus.batteryLevel) + '%' : null;
-  const battCard = card('Battery status & history', MP_IC.battery, band ? pill(lowAlarm ? 'Low-voltage alarm' : band[1], lowAlarm ? MPC.bad : bCol, lowAlarm ? MPC.badBg : bBg) : null,
-    !BH || (BH.status === 'loading' && !BH.data) ? empty('Loading battery history…') : BH.status === 'error' && !BH.data ? errBox(BH.error) : BH.data && !BH.data.enabled ? empty('Battery history needs the API database.') : !bpts.length ? empty('No battery voltage reported in the last 30 days.') :
+  // percentage estimated from voltage on a 3.6 V Li-SOCl2 discharge curve (flat for most of its life)
+  const vPct = v => { const C = [[3.0, 0], [3.2, 20], [3.4, 50], [3.5, 75], [3.6, 95], [3.65, 100]]; if (v <= C[0][0]) return 0; if (v >= 3.65) return 100;
+    for (let k = 1; k < C.length; k++) if (v <= C[k][0]) return Math.round(C[k - 1][1] + (v - C[k - 1][0]) / (C[k][0] - C[k - 1][0]) * (C[k][1] - C[k - 1][1])); return 100; };
+  const pct = curV != null ? vPct(curV) : null, bTone = lowAlarm || (pct != null && pct < 35) ? MPC.bad : pct != null && pct < 60 ? MPC.warn : MPC.ok;
+  // daily average of the estimate, days with reports only
+  const byDay = {}; bSer.forEach(p => { const k = new Date(p.t).toLocaleDateString('en-CA', {timeZone: 'Africa/Gaborone'}); (byDay[k] = byDay[k] || []).push(p[bKey]); });
+  const dKeys = Object.keys(byDay).sort(), dVals = dKeys.map(k => vPct(byDay[k].reduce((a, x) => a + x, 0) / byDay[k].length)), dLabs = dKeys.map(k => k.slice(8, 10) + ' ' + MON[+k.slice(5, 7) - 1]);
+  // estimated life: least-squares trend of the estimate, needs two weeks of reports and a falling trend
+  let life = 'Collecting data';
+  if (bSer.length > 2 && new Date(bSer[bSer.length - 1].t) - new Date(bSer[0].t) >= 14 * 864e5) {
+    const xs = bSer.map(p => new Date(p.t).getTime() / 864e5), ys = bSer.map(p => vPct(p[bKey])), mx = xs.reduce((a, x) => a + x, 0) / xs.length, my = ys.reduce((a, x) => a + x, 0) / ys.length;
+    const slope = xs.reduce((a, x, k) => a + (x - mx) * (ys[k] - my), 0) / Math.max(1e-9, xs.reduce((a, x) => a + (x - mx) ** 2, 0));
+    life = slope < -0.001 && pct > 35 ? (Math.round((pct - 35) / -slope / 365 * 10) / 10) + ' years' : pct > 35 ? 'No measurable drop' : 'Replace now'; }
+  const battCard = card('Battery status & history', MP_IC.battery, null,
+    !BH || (BH.status === 'loading' && !BH.data) ? empty('Loading battery history…') : BH.status === 'error' && !BH.data ? errBox(BH.error) : BH.data && !BH.data.enabled ? empty('Battery history needs the API database.') : !bSer.length ? empty('No battery voltage reported in the last 30 days.') :
     e('div', null,
-      e('div', {style: {display: 'flex', gap: 22, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center'}},
-        e('div', {style: {display: 'flex', alignItems: 'center', gap: 10}}, battIcon(band ? (band[2] === 'ok' ? 85 : band[2] === 'warn' ? 45 : 15) : 0, band ? (band[2] === 'ok' ? MPC.ok : band[2] === 'warn' ? MPC.warn : MPC.bad) : MPC.mute, 40),
-          e('div', null, e('div', {style: {fontSize: 10, color: MPC.faint}}, 'Battery voltage now'), e('div', {style: {fontSize: 17, fontWeight: 600, color: bCol}}, curV != null ? curV.toFixed(2) + ' V' : '—'))),
-        (lastSup ? [['Meter supply', lastSup.supply.toFixed(2) + ' V · ' + fmtDT(lastSup.t)]] : []).concat([['P-B (data report)', lastPB ? lastPB.pB.toFixed(2) + ' V · ' + fmtDT(lastPB.t) : 'None in 30 days'],
-          ['Change over ' + BH.data.days + ' days', drift != null ? (drift >= 0 ? '+' : '−') + Math.abs(drift).toFixed(2) + ' V' : '—'], ['Low-voltage alarm', lowAlarm ? 'Active' : 'Not raised'], ['LoRaWAN battery level', lvl || 'Not reported']])
-          .map(x => e('div', {key: x[0]}, e('div', {style: {fontSize: 10, color: MPC.faint}}, x[0]), e('div', {style: {fontSize: 12.5, fontWeight: 600, marginTop: 2, color: x[0] === 'Low-voltage alarm' && lowAlarm ? MPC.bad : MPC.ink}}, x[1])))),
-      battChart(bpts),
-      e('div', {style: {display: 'flex', gap: 14, marginTop: 8, fontSize: 10.5, color: MPC.mute, flexWrap: 'wrap'}},
-        [[MPC.blue, 'Meter supply voltage', lastSup], [MPC.teal, 'P-B battery voltage (data reports)', lastPB], ['rgba(179,38,30,0.25)', 'Below 3.2 V: plan replacement', true]].filter(l => l[2]).map(l => e('span', {key: l[1], style: {display: 'inline-flex', alignItems: 'center', gap: 5}}, e('span', {style: {width: 9, height: 9, borderRadius: 2, background: l[0]}}), l[1]))),
-      e('div', {style: {marginTop: 8, fontSize: 10.5, color: MPC.mute, lineHeight: 1.5}}, 'Voltages as reported by the meter over the last ' + BH.data.days + ' days (' + N(bpts.length) + ' readings). The meter runs on a 3.6 V lithium cell, which holds an almost flat voltage for most of its life and drops near the end, so the voltage and its trend are shown instead of a percentage. Bands: 3.4 V and above good, 3.2–3.4 V fair, below 3.2 V replace soon. The low-voltage alarm is the meter’s own status bit.')), {height: '100%'});
+      e('div', {style: {display: 'flex', alignItems: 'center', gap: 14, marginBottom: 10}},
+        battIcon(pct, bTone, 64),
+        e('div', {style: {flex: 1}}, e('div', {style: {fontSize: 20, fontWeight: 600, color: bTone === MPC.ok ? MPC.ink : bTone === MPC.warn ? MPC.warnText : MPC.bad}}, pct + '%'), e('div', {style: {fontSize: 10.5, color: MPC.mute}}, curV.toFixed(2) + ' V · Li-SOCl₂ 3.6 V' + (lowAlarm ? ' · low-voltage alarm' : ''))),
+        e('div', {style: {textAlign: 'right'}}, e('div', {style: {fontSize: 10, color: MPC.faint}}, 'Estimated life'), e('div', {style: {fontSize: 13, fontWeight: 600}}, life))),
+      dVals.length > 1 ? line(dVals, dLabs, {min: 0, max: 100, grid: [35, 70, 100], unit: '%', color: bTone === MPC.ok ? MPC.ok : MPC.warn, fill: bTone === MPC.ok ? '#EEF7F1' : '#FBF4E6', every: Math.max(1, Math.ceil(dVals.length / 6)), dots: true, w: 340, h: 150, band: [0, 35], bandFill: '#FDF6F5'})
+        : empty('History builds up from the next reports (one point per day).'),
+      e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 4}}, 'Daily average, last ' + BH.data.days + ' days, from the ' + (bKey === 'pB' ? 'P-B battery voltage' : 'meter supply voltage') + ' (last ' + fmtDT(bSer[bSer.length - 1].t) + '). Percentage estimated from voltage. Replace below 35%.')), {height: '100%'});
 
   // meter display parameters
   const shown = disp.filter(x => x.v != null).length;
@@ -2452,9 +2438,9 @@ function renderLiveMeter(self, eui) {
   return e('div', null, back, bar, L.status === 'error' ? errBox(L.error + ' Showing the last data received.') : null, header, notice, valveNotice, staleNotice, tiles,
     row([[dispCard, 1, 640]]),
     row([[consCard, 2, 520], [client, 1, 300]]),
-    row([[battCard, 1, 640]]),
     row([[traffic, 2, 520], [chans, 1, 300]]),
-    row([[picture, 1, 280], [dataReport || statusFrame, 1, 340], [counter, 1, 300], [info, 1, 340]]),
+    row([[info, 1, 340], [picture, 1, 280], [battCard, 1, 300]]),
+    row([[dataReport || statusFrame, 1, 340], [counter, 1, 300]]),
     row([[upsTable, 1, 640]]),
     row([[conn, 1, 380]]));
 }
