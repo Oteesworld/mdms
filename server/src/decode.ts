@@ -144,7 +144,8 @@ export function withKalahariFields(res: Record<string, unknown>, fPort: number, 
       out.function_code = '0x' + fc.toString(16).toUpperCase().padStart(2, '0');
       out.message_label = fc === 0xc7 ? 'Data report' : `Function ${out.function_code}`;
     }
-    if (typeof res.error === 'string') out.codec_error = res.error;
+    const err = typeof res.error === 'string' ? res.error : typeof d.codecError === 'string' ? d.codecError : null;
+    if (err) out.codec_error = err;
     return { ...out, decoded: false };
   }
 

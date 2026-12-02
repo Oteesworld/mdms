@@ -2,7 +2,7 @@
 //
 //   npm run cs -- status
 //   npm run cs -- setup                      application + one device profile (+ codec) per meter model + HTTP integration
-//   npm run cs -- codec:push                 upload each model's codec to its device profile
+//   npm run cs -- codec:push [--model kalahari]   upload each model's codec (or one model's) to its device profile
 //   npm run cs -- gateway:add --eui 24e124fffef12345 --name "UG67 Leeroy HQ" --lat -24.6282 --lon 25.9231
 //   npm run cs -- gateway:list
 //   npm run cs -- meters:import secrets/meters.keys.csv [--model sh|kalahari|honeywell] [--dry-run]
@@ -194,9 +194,10 @@ function profileSettings(model: ModelKey) {
   };
 }
 
-async function ensureProfiles(cs: ChirpStackApi, tenantId: string) {
+async function ensureProfiles(cs: ChirpStackApi, tenantId: string, only?: ModelKey | null) {
   const ids = {} as Record<ModelKey, string>;
   for (const m of Object.values(MODELS)) {
+    if (only && m.key !== only) continue;
     const dp = await cs.ensureDeviceProfile(tenantId, profileSettings(m.key));
     ids[m.key] = dp.id;
     console.log(`${dp.created ? 'Created' : 'Updated'} device profile "${m.profileName}" ${dp.id} (codec: ${m.codecFiles.join(' + ')})`);
@@ -274,9 +275,11 @@ async function main(argv: string[]) {
     }
 
     case 'codec:push': {
+      const only = values.model ? parseModel(values.model) : null;
+      if (values.model && !only) throw new Error('--model must be sh, kalahari or honeywell');
       const cs = api();
       const tenantId = await cs.resolveTenantId(config.chirpstack.tenantId);
-      await ensureProfiles(cs, tenantId);
+      await ensureProfiles(cs, tenantId, only);
       return;
     }
 
