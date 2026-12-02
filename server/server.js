@@ -188,7 +188,7 @@ async function getDevice(devEui) {
     cached('list', 15000, listGateways).catch(() => ({gateways: []}))]);
   // Uplinks stored before the device got its current codec were decoded as unknown frames:
   // decode those again with the device profile's current codec so their readings show.
-  const events = Array.isArray(events0) ? events0.map(ev => redecode(ev, dev._codec)) : events0;
+  const events = Array.isArray(events0) ? events0.map(ev => ev.type === 'up' && store.normalize(ev) !== ev ? store.normalize(ev) : redecode(ev, dev._codec)) : events0;
   delete dev._codec;
   const gatewayNames = {}; (gws.gateways || []).forEach(g => { gatewayNames[g.id] = {name: g.name, location: g.location, state: g.state}; });
   const storedDataReport = store.enabled() ? await store.latestDataReport(devEui).catch(e => { console.error('latestDataReport: ' + e.message); return null; }) : null;
@@ -233,7 +233,7 @@ http.createServer(async (req, res) => {
 }).listen(PORT, () => {
   console.log('Leeroy MDMS API listening on ' + PORT + ' -> ' + CS_URL + (store.enabled() ? ' · history storage on' : ' · history storage off (no DATABASE_URL)'));
   if (store.enabled()) {
-    store.db().then(() => console.log('database ready')).catch(e => console.error('database error: ' + e.message));
+    store.db().then(() => console.log('database ready')).then(() => store.renormalize()).then(n => n && console.log('re-decoded ' + n + ' stored SH frames from raw bytes')).catch(e => console.error('database error: ' + e.message));
     setTimeout(pollEvents, 5000);
     setInterval(pollEvents, POLL_MINUTES * 60e3);
     // Free Render web services sleep after 15 minutes without inbound traffic, which would stop the

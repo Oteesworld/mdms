@@ -100,9 +100,24 @@ function readingsOf(ev, o) {
   return out.filter(x => x[2] === 'uplink' || x[0].getTime() <= rx);
 }
 
+// SH (C7 protocol) frames are decoded here from their raw bytes with the MDMS codec, whatever codec the
+// ChirpStack device profile runs, so readings and display parameters never depend on that codec's field names.
+// The profile codec's own output is kept as csObject.
+const shCodec = require('./codec/sh-c7.js');
+function isShFrame(hex, fPort) { return typeof hex === 'string' && ((/^68/i.test(hex) && /16$/i.test(hex) && hex.length >= 24) || (fPort === 223 && /^ffff/i.test(hex))); }
+function normalize(ev) {
+  if (!ev || !isShFrame(ev.dataHex, ev.fPort)) return ev;
+  try {
+    const r = shCodec.decodeUplink({bytes: Array.from(Buffer.from(ev.dataHex, 'hex')), fPort: ev.fPort});
+    if (r && r.data) return Object.assign({}, ev, {object: Object.assign(r.data, {decoder: 'mdms-sh-c7'}), csObject: ev.object || null});
+  } catch (e) { /* keep the ChirpStack object */ }
+  return ev;
+}
+
 // ev: {devEui, id (deduplicationId), time, fPort, fCnt, object, dataHex, rx:[{gatewayId,rssi,snr}]}
 async function storeUplink(ev, source) {
   const p = await db(); if (!p || !ev || !ev.devEui || !ev.time) return false;
+  ev = normalize(ev);
   const o = ev.object || {}, rx = (ev.rx || [])[0] || {};
   const id = ev.id || (ev.time + ':' + ev.fCnt);
   const r = await p.query(`INSERT INTO meter_uplinks (dev_eui, dedup_id, received_at, f_port, f_cnt, function_code, reading_m3, consumption_m3, purchase_m3, temperature_c, battery_v, rssi, snr, gateway_id, meter_time, payload_hex, object, source)
@@ -191,4 +206,23 @@ async function statusFramesSince(devEui, sinceIso) {
   return rows.map(r => ({time: r.received_at.toISOString(), hex: r.hex}));
 }
 
-module.exports = {enabled: () => !!DATABASE_URL, db, storeUplink, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
+// One pass at start-up: rows stored while a different profile codec was installed get the MDMS decode,
+// their reading columns, and their readings in meter_readings.
+async function renormalize() {
+  const p = await db(); if (!p) return 0;
+  const rows = (await p.query(`SELECT id, dev_eui, received_at, f_port, payload_hex, object FROM meter_uplinks
+    WHERE payload_hex IS NOT NULL AND (payload_hex ILIKE '68%' OR f_port = 223) AND coalesce(object->>'decoder', '') <> 'mdms-sh-c7'`)).rows;
+  let n = 0;
+  for (const r of rows) {
+    const ev = normalize({devEui: r.dev_eui, time: r.received_at.toISOString(), fPort: r.f_port, dataHex: r.payload_hex, object: r.object});
+    if (ev.object === r.object) continue;
+    const o = ev.object;
+    await p.query(`UPDATE meter_uplinks SET function_code = $2, reading_m3 = $3, consumption_m3 = $4, purchase_m3 = $5, temperature_c = $6, battery_v = $7, meter_time = $8, object = $9 WHERE id = $1`,
+      [r.id, o.function_code || null, readingOf(o), num(o.totalConsumption), num(o.totalPurchase), num(o.waterTemperature), num(o.voltageRtu), o.meterTime || null, JSON.stringify(o)]);
+    for (const x of readingsOf(ev, o)) await p.query(`INSERT INTO meter_readings (dev_eui, reading_at, reading_m3, source) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [r.dev_eui, x[0], x[1], x[2]]);
+    n++;
+  }
+  return n;
+}
+
+module.exports = {enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
