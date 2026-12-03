@@ -76,6 +76,9 @@ export function decodeLocally(bytes: Uint8Array, fPort: number, model?: ModelKey
     const data: Record<string, unknown> = { ...(res.data ?? {}), ...(res.errors?.length ? { _errors: res.errors } : {}) };
     if (m === 'honeywell') return withHoneywellFields(data, fPort);
     if (m === 'kalahari') return withKalahariFields(res as Record<string, unknown>, fPort, bytes);
+    if (m === 'lesira') {
+      return { ...data, port: fPort, raw_hex: Buffer.from(bytes).toString('hex'), message_label: MODELS.lesira.portLabels?.[fPort] ?? `Port ${fPort}`, decoded: false };
+    }
     return data;
   } catch (e) {
     return { port: fPort, raw_hex: Buffer.from(bytes).toString('hex'), decoded: false, _errors: [String(e)] };

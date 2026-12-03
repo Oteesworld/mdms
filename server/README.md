@@ -121,7 +121,7 @@ Put the meter keys in a CSV under `secrets/`, which git ignores. AppKeys are
 secrets, so never commit them. The header can use the names on the meter labels:
 
 ```csv
-serial,addr,deveui,appeui,appkey,model,lat,lon,description
+serial,addr,deveui,appeui,appkey,model,name,lat,lon,description
 0288260615217,2606001521,004A7701240C1FC9,2C26C50124842008,<32-hex AppKey>,sh,-24.65,25.91,Plot 1234 Block 8
 ```
 
@@ -154,6 +154,7 @@ its own ChirpStack device profile because its payload format differs:
 | SH Meters (`sh`) | SH Meters (EU868 OTAA) | `codec/lib/sh-frame.js` + `codec/sh-meters.js` | C2 status frames every 4 h (total reading, meter voltage, clock), C7 data reports |
 | Kalahari (`kalahari`) | Kalahari (EU868 OTAA) | `codec/kalahari.js` (SH platform C7 codec, ported from `ProtocolC7ParserImpl`) + `codec/kalahari-wrapper.js` | C7 data reports: total, flow, purchase/consumption (credit, overdraft), temperature, battery, valve, status bits, multi-packet hourly history, prepared time-sync downlink (`downC7`) |
 | Honeywell (`honeywell`) | Honeywell (EU868 OTAA) | `codec/honeywell.js` (vendor codec, spec V0.1.12) | Daily report on fPort 10: reading, reverse flow, balance, temperature, pressure, two battery voltages, valve, alarms; also readings (11/12), token records (13), versions (121), alarm events (122), token events (123), command replies (201). Downlink commands on fPort 201 (time sync, valve, token, reporting). |
+| Lesira (`lesira`) | Lesira | `codec/lesira.js` (placeholder) | Raw frames only (fPort, hex, length) until the vendor codec is supplied; returns data so ChirpStack logs no codec errors |
 
 ```bash
 npm run cs -- codec:push                              # upload every model's codec to its profile
@@ -174,7 +175,7 @@ It reads the ChirpStack device variable `timezone` (UTC offset in 15-minute unit
 `meters:import` and `meters:set-model` set it from `TIME_ZONE` (GMT+2 = `8`).
 
 `meters:import` needs the model, from a `model` column (`sh`, `kalahari`,
-`honeywell`) or `--model`. Moving a meter keeps its keys and network session. The
+`honeywell`, `lesira`) or `--model`. Moving a meter keeps its keys and network session. The
 dashboard decodes each uplink with the codec of the meter's device profile, and
 shows the model next to the meter name. The old single profile "Amplified IoT Water
 Meter (EU868 OTAA)" is no longer used.

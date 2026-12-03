@@ -1,7 +1,7 @@
 // The meter models this MDMS knows, each with its own ChirpStack device profile and
 // payload codec. All share one tenant, one application and the same gateways.
 
-export type ModelKey = 'sh' | 'kalahari' | 'honeywell';
+export type ModelKey = 'sh' | 'kalahari' | 'honeywell' | 'lesira';
 
 /**
  * One line of a meter's display panel. `key` is a field of the decoded object; the
@@ -108,6 +108,16 @@ export const MODELS: Record<ModelKey, MeterModel> = {
     // The codec renders its timestamps in local time: timezone in units of 15 minutes.
     variables: (tzOffsetMin) => ({ timezone: String(Math.round(tzOffsetMin / 15)) }),
   },
+  lesira: {
+    key: 'lesira',
+    label: 'Lesira',
+    profileName: 'Lesira',
+    description: 'Lesira water meter (JoinEUI 70B3D576AE000017). Placeholder codec: raw frames only until the vendor codec is supplied. Codec: server/codec/lesira.js.',
+    codecFiles: ['lesira.js'],
+    uplinkIntervalS: 24 * 3600,
+    portLabels: { 0: 'MAC commands' },
+    display: [],
+  },
 };
 
 /**
@@ -127,5 +137,6 @@ export function parseModel(v: string | undefined | null): ModelKey | null {
   if (['sh', 'shmeter', 'shmeters'].includes(k)) return 'sh';
   if (k === 'kalahari') return 'kalahari';
   if (['honeywell', 'hw'].includes(k)) return 'honeywell';
+  if (k === 'lesira') return 'lesira';
   return null;
 }

@@ -410,7 +410,7 @@ test('ingest picks the codec from the device profile name', async () => {
 
 test('meter key CSV accepts a model column', () => {
   const { rows, errors } = parseMeterCsv(
-    'serial,deveui,appeui,appkey,model\nA,004a7701240c2033,2c26c50124842008,b4c7ba782a2c753b8e74e02a3a54e807,Kalahari\nB,004a7701240c2034,2c26c50124842008,b4c7ba782a2c753b8e74e02a3a54e807,Itron',
+    'serial,deveui,appeui,appkey,model\nA,004a7701240c2033,2c26c50124842008,00112233445566778899aabbccddeeff,Kalahari\nB,004a7701240c2034,2c26c50124842008,00112233445566778899aabbccddeeff,Itron',
   );
   assert.equal(rows.length, 1);
   assert.equal(rows[0].model, 'Kalahari');
@@ -504,4 +504,19 @@ test('meter display keeps the latest value of every page across messages', async
   assert.equal(m.lastObject.message, 'link', 'the last message was the link frame, yet the display is complete');
   await app.close();
   store.close();
+});
+
+test('Lesira: placeholder codec returns raw frames as data; CSV name separate from meter number', async () => {
+  const { parseModel, MODELS } = await import('../src/models.ts');
+  assert.equal(parseModel('Lesira'), 'lesira');
+  assert.equal(MODELS.lesira.profileName, 'Lesira');
+  const c = loadCodec(codecSource('lesira'));
+  const r = c.decodeUplink({ bytes: [0x01, 0xab], fPort: 5 });
+  assert.equal(JSON.stringify(r.data), JSON.stringify({ model: 'lesira', fPort: 5, rawHex: '01ab', length: 2, decoded: false }));
+  const out = decodeLocally(hex('01ab'), 5, 'lesira');
+  assert.equal(out.decoded, false);
+  assert.equal(out.raw_hex, '01ab');
+  const { rows } = parseMeterCsv('name,meter_number,deveui,appeui,appkey,model\nLesira,SPMC270002141927,9CD9CB00000344B0,70B3D576AE000017,00112233445566778899AABBCCDDEEFF,lesira');
+  assert.equal(rows[0].name, 'Lesira');
+  assert.equal(rows[0].serial, 'SPMC270002141927');
 });
