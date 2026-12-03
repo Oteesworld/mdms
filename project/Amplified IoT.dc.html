@@ -2009,6 +2009,11 @@ function valveInfo(d, reportTime) {
     else if (o.function_code === '0xC7' && (o.valveState === 'open' || o.valveState === 'closed')) v = o.valveState;
     if (v) pts[new Date(u.time).getTime()] = v; });
   (d.statusFrames || []).forEach(f => { const v = valveFromC2(f.hex), t = new Date(f.time).getTime(); if (v && !pts[t]) pts[t] = v; });
+  // Meters that send neither C2 frames nor command 39 (e.g. Kalahari 0026230012): fall back to the valve bit of the
+  // C7 status word (byte 1, bit 6; 1 = closed). It read 1 on meter 2606001521 while its C2 frames showed the valve closed.
+  let src = 'frame';
+  if (!Object.keys(pts).length) liveUps(d).forEach(u => { const o = u.object || {}, b = o.valveAlarm != null ? o.valveAlarm : o.valveStatus;
+    if (o.function_code === '0xC7' && (b === 0 || b === 1 || b === '0' || b === '1')) { pts[new Date(u.time).getTime()] = +b ? 'closed' : 'open'; src = 'status'; } });
   const tl = Object.keys(pts).map(Number).sort((a, b) => a - b).map(t => ({t, v: pts[t]}));
   if (!tl.length) return null;
   const cur = tl[tl.length - 1]; let k = tl.length - 1;
@@ -2016,7 +2021,7 @@ function valveInfo(d, reportTime) {
   const rt = reportTime ? new Date(reportTime).getTime() : 0;
   let reopen = null;
   for (let n = 1; n < tl.length; n++) if (tl[n - 1].v === 'closed' && tl[n].v === 'open' && tl[n].t > rt) reopen = tl[n].t;
-  return {state: cur.v, since: tl[k].t, sinceKnown: k > 0, reopen, lastAt: cur.t};
+  return {state: cur.v, since: tl[k].t, sinceKnown: k > 0, reopen, lastAt: cur.t, src, n: tl.length};
 }
 
 // Meter display parameters (P-0 … P-D). C7 data-report keys come from the SH codec; the C2 status
@@ -2183,12 +2188,13 @@ function renderLiveMeter(self, eui) {
 
   // tiles
   const batt = dev.deviceStatus && dev.deviceStatus.batteryLevel >= 0 ? Math.round(dev.deviceStatus.batteryLevel) + '%' : 'Not reported';
-  const tiles = e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(165px,1fr))', gap: 10, marginBottom: 10}}, [
+  const tiles = e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10, marginBottom: 10}}, [
     ['Last uplink', MP_IC.clock, relTime(dev.lastSeenAt), last ? 'fPort ' + last.fPort + ' · ' + ((last.object && last.object.message_label) || '') : '—', on ? MPC.ok : MPC.bad, on ? MPC.okText : MPC.bad],
     ['Signal', MP_IC.signal, rx0 ? rx0.rssi + ' dBm' : '—', rx0 ? 'SNR ' + rx0.snr + ' dB · ' + gwName(rx0.gatewayId) : '', MPC.blue, null, rx0 ? sigBars(rx0.rssi) : null],
     ['Uplinks · 24 h', GW_IC.rx, N(Math.round(sum(d.link24h.rxPackets))), N(Math.round(sum(d.link30d.rxPackets))) + ' in 30 days', MPC.blue],
     ['Meter reading · P-0', MP_IC.gauge, disp[0].v != null ? fmtM3(disp[0].v) + ' m³' : '—', disp[0].v != null ? N(Math.round(disp[0].v * 1000)) + ' L · ' + fmtDT(disp[0].time) : 'Not reported yet', MPC.teal],
     ['Remaining water · P-2', MP_IC.wallet, disp[2].v != null ? fmtM3(disp[2].v) + ' m³' : '—', disp[2].v != null ? (disp[2].v < 0 ? 'Overdraft ' + fmtM3(-disp[2].v) + ' m³' : N(Math.round(disp[2].v * 1000)) + ' L of credit left') + (disp[2].stale ? ' · may be outdated' : disp[2].est ? ' · estimated' : '') : disp[2].old ? 'No data in last ' + LIVE_MAX_AGE_H + ' h' : 'Not reported yet', disp[2].stale ? MPC.warn : disp[2].v < 0 ? MPC.bad : MPC.blue, disp[2].stale ? MPC.warnText : disp[2].v < 0 ? MPC.bad : null],
+    ...(isGenDev(d) || isHwDev(d) ? [] : [['Valve', MP_IC.valve, vi ? (vi.state === 'open' ? 'Open' : 'Closed') : '—', vi ? (vi.sinceKnown ? 'Since ' : 'At least since ') + fmtMs(vi.since).slice(0, 18) + (vi.src === 'status' ? ' · status word' : '') : 'Not reported in last ' + LIVE_MAX_AGE_H + ' h', vi ? (vi.state === 'open' ? MPC.ok : MPC.bad) : MPC.mute, vi ? (vi.state === 'open' ? MPC.okText : MPC.bad) : null]]),
     ['Battery · P-B', MP_IC.battery, disp[11].v != null ? disp[11].v.toFixed(2) + ' V' : disp[11].old ? '—' : batt, disp[11].v != null ? fmtDT(disp[11].time) : disp[11].old ? 'No data in last ' + LIVE_MAX_AGE_H + ' h' : 'Sent in data reports (not yet received)', MPC.mute]
   ].map(t => e('div', {key: t[0], style: {background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8, padding: '11px 13px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 8}},
     e('div', {style: {flex: 1, minWidth: 0}}, e('div', {style: {display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, color: MPC.mute, marginBottom: 6}}, ic(t[1], 13, t[4]), t[0]),
@@ -2495,7 +2501,7 @@ function renderLiveMeter(self, eui) {
       row([[upsTable, 1, 640]]),
       row([[conn, 1, 380], [chans, 1, 320]]));
   }
-  const valveNotice = vi && vi.state === 'closed' ? banner('#8E1F18', MPC.badBg, '#F0C4C0', MP_IC.valve, 'Valve closed.', 'The meter has shut off the supply ' + (vi.sinceKnown ? 'since ' : '(at least since ') + fmtMs(vi.since) + (vi.sinceKnown ? '' : ')') + ', usually because credit ran out. Load an STS token to reopen it.') : null;
+  const valveNotice = vi && vi.state === 'closed' ? banner('#8E1F18', MPC.badBg, '#F0C4C0', MP_IC.valve, 'Valve closed.', 'The meter has shut off the supply ' + (vi.sinceKnown ? 'since ' : '(at least since ') + fmtMs(vi.since) + (vi.sinceKnown ? '' : ')') + (disp[2].v != null && disp[2].v <= 0 ? ': the credit is used up (P-2 ' + fmtM3(disp[2].v) + ' m³). ' : ', usually because credit ran out. ') + 'Load an STS token to reopen it.' + (vi.src === 'status' ? ' Read from the valve bit of the meter\u2019s status word in its data reports.' : '')) : null;
   const staleNotice = creditStale ? banner('#6B4200', '#FBF6EC', '#EFDDB8', CP_IC.alert, 'Credit values may be outdated.', 'The valve reopened at ' + fmtMs(creditStale) + ', after the last data report (' + (repUp ? fmtDT(repUp.time) : '—') + '), which usually means a top-up. P-2, P-4 and P-5 update with the meter\u2019s next data report.') : null;
   return e('div', null, back, bar, L.status === 'error' ? errBox(L.error + ' Showing the last data received.') : null, header, notice, valveNotice, staleNotice, tiles,
     row([[dispCard, 1, 640]]),
