@@ -235,6 +235,30 @@ async function renormalize() {
   return n;
 }
 
+// Valve state per stored SH frame over the last N days. C2 status frames: low byte of field B (0x69 closed,
+// 0x70/0x7E open). C7 data reports: command 39 when present, else motor status (1 open, 2 closed, seen on
+// Kalahari 0026230012 on 3 Dec 2026), else the status-word valve bit (1 open, 0 closed).
+const VALVE_C2 = {'69': 'closed', '70': 'open', '7e': 'open'};
+async function valveHistory(devEui, days) {
+  const p = await db(); if (!p) return {enabled: false};
+  const rows = (await p.query(`SELECT received_at, function_code, payload_hex, object FROM meter_uplinks
+    WHERE dev_eui = $1 AND received_at > now() - ($2 || ' days')::interval AND function_code IN ('0xC2', '0xC7')
+      AND coalesce(object->>'crc_ok', 'true') <> 'false' ORDER BY received_at`, [devEui, String(days)])).rows;
+  const points = [];
+  for (const r of rows) {
+    const o = r.object || {}, m = Number(o.motorStatus), b = o.valveAlarm != null ? String(o.valveAlarm) : null;
+    let state = null, src = null;
+    if (r.function_code === '0xC2') { const h = (o.payload_hex || '').toLowerCase(); state = h.length >= 16 ? VALVE_C2[h.slice(14, 16)] || null : null; if (!state && (o.valveState === 'open' || o.valveState === 'closed')) state = o.valveState; src = 'status frame'; }
+    else if (o.valveState === 'open' || o.valveState === 'closed') { state = o.valveState; src = 'valve field'; }
+    else if (m === 1 || m === 2) { state = m === 1 ? 'open' : 'closed'; src = 'motor status'; }
+    else if (b === '1' || b === '0') { state = b === '1' ? 'open' : 'closed'; src = 'valve bit'; }
+    if (!state) continue;
+    const credit = o.totalPurchase != null && o.totalConsumption != null ? Math.round((o.totalPurchase - o.totalConsumption) * 1000) / 1000 : null;
+    points.push({t: r.received_at.toISOString(), state, src, frame: r.function_code, credit, reading: o.totalFlow != null ? o.totalFlow : null});
+  }
+  return {enabled: true, days, points};
+}
+
 // Recent raw frames of a device, newest first (diagnostics).
 async function recentFrames(devEui, n) {
   const p = await db(); if (!p) return [];
@@ -249,4 +273,4 @@ function valveSummary(ev) {
     (o.totalPurchase != null ? ' credit=' + Math.round((o.totalPurchase - (o.totalConsumption || 0)) * 1000) / 1000 : '') + ' hex=' + (ev.dataHex || '');
 }
 
-module.exports = {recentFrames, valveSummary, enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
+module.exports = {valveHistory, recentFrames, valveSummary, enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};

@@ -2100,6 +2100,14 @@ function liveBattLoad(self, force, eui) {
     self.setState(x => ({liveBatt: Object.assign({}, x.liveBatt || {}, {[eui]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
 }
 
+function liveValveLoad(self, force, eui) {
+  const cur = (self.state.liveValve || {})[eui];
+  if (!force && cur && (cur.status === 'loading' || (cur.at && Date.now() - cur.at < 60000))) return;
+  self.setState(x => ({liveValve: Object.assign({}, x.liveValve || {}, {[eui]: Object.assign({}, cur || {}, {status: 'loading'})})}));
+  gwFetch(self, '/api/devices/' + eui + '/valve?days=30', 'valve:' + eui, (err, j) =>
+    self.setState(x => ({liveValve: Object.assign({}, x.liveValve || {}, {[eui]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
+}
+
 // Live meters linked to a client site (the same link is in that client's site definition)
 const LIVE_ASSIGN = {'004a7701240c2033': {kind: 'business', i: 13, site: 'Gaborone office', use: 'Office meter 1', since: '2026-12-02'}};
 const openLiveMeter = (self, eui) => { self.setState({screen: 'meters', meterSel: {kind: 'live', eui}, orgSel: null, addMeter: false}); liveLoad(self, false, eui); window.scrollTo(0, 0); };
@@ -2163,7 +2171,7 @@ function renderLiveMeter(self, eui) {
     e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 600, color: L.status === 'error' ? MPC.bad : MPC.okText}}, e('span', {style: {width: 8, height: 8, borderRadius: '50%', background: L.status === 'error' ? MPC.bad : MPC.ok}}), L.status === 'error' ? 'Live data unavailable' : 'Live from ChirpStack'),
     e('span', {style: {fontSize: 11.5, color: MPC.mute}}, 'Device ' + eui.toUpperCase()), e('span', {style: {flex: 1}}),
     e('span', {style: {fontSize: 11.5, color: MPC.mute}}, L.status === 'loading' ? 'Refreshing…' : L.at ? 'Updated ' + new Date(L.at).toLocaleTimeString('en-GB') : ''),
-    e('div', {onClick: () => { liveLoad(self, true, eui); liveConsLoad(self, st.lvCons === 'day' ? 'day' : 'interval', true, eui); liveBattLoad(self, true, eui); }, style: {height: 30, padding: '0 11px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', background: '#fff', cursor: 'pointer', fontSize: 11.5, fontWeight: 600, color: MPC.ink2}}, ic(GW_IC.refresh, 14), 'Refresh'));
+    e('div', {onClick: () => { liveLoad(self, true, eui); liveConsLoad(self, st.lvCons === 'day' ? 'day' : 'interval', true, eui); liveBattLoad(self, true, eui); liveValveLoad(self, true, eui); }, style: {height: 30, padding: '0 11px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', background: '#fff', cursor: 'pointer', fontSize: 11.5, fontWeight: 600, color: MPC.ink2}}, ic(GW_IC.refresh, 14), 'Refresh'));
   if (!d) return e('div', null, back, bar, L.status === 'error' ? errBox(L.error) : e('div', {style: {background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8}}, empty('Loading meter ' + eui.toUpperCase() + ' from ChirpStack…')));
 
   const dev = d.device, ups = liveUps(d), last = ups[0], rx0 = last && last.rx && last.rx[0], disp = meterDisplay(d);
@@ -2324,6 +2332,41 @@ function renderLiveMeter(self, eui) {
       dVals.length > 1 ? line(dVals, dLabs, {min: 0, max: 100, grid: [35, 70, 100], unit: '%', color: bTone === MPC.ok ? MPC.ok : MPC.warn, fill: bTone === MPC.ok ? '#EEF7F1' : '#FBF4E6', every: Math.max(1, Math.ceil(dVals.length / 6)), dots: true, w: 340, h: 150, band: [0, 35], bandFill: '#FDF6F5'})
         : empty('History builds up from the next reports (one point per day).'),
       e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 4}}, 'Daily average, last ' + BH.data.days + ' days, from the ' + (bKey === 'pB' ? 'P-B battery voltage' : 'meter supply voltage') + ' (last ' + fmtDT(bSer[bSer.length - 1].t) + '). Percentage estimated from voltage. Replace below 35%.')), {height: '100%'});
+
+  // valve history (30 days, from stored frames)
+  const VH = (st.liveValve || {})[eui];
+  if (!VH) setTimeout(() => liveValveLoad(self, false, eui), 0);
+  const vpts = VH && VH.data && VH.data.points || [];
+  const vEv = []; vpts.forEach((p, k) => { if (!k || vpts[k - 1].state !== p.state) vEv.push(Object.assign({first: !k, prevAt: k ? vpts[k - 1].t : null}, p)); });
+  const vNow = Date.now(), vT0 = vpts.length ? new Date(vpts[0].t).getTime() : vNow, vSpan = Math.max(1, vNow - vT0);
+  const vSegs = vEv.map((x, k) => ({state: x.state, a: new Date(x.t).getTime(), b: k + 1 < vEv.length ? new Date(vEv[k + 1].t).getTime() : vNow}));
+  const closedMs = vSegs.filter(x => x.state === 'closed').reduce((a, x) => a + x.b - x.a, 0), closures = vEv.filter(x => x.state === 'closed' && !x.first).length + (vEv[0] && vEv[0].state === 'closed' ? 1 : 0);
+  const durTxt = ms => { const h = Math.round(ms / 36e5); return h < 48 ? h + ' h' : Math.round(h / 24) + ' days'; };
+  const vShort = iso => { const t = fmtDT(iso); return t.slice(0, 6) + ' ' + t.slice(13, 18); };
+  const vCur = vEv[vEv.length - 1], vTone = st2 => st2 === 'open' ? MPC.ok : MPC.bad;
+  const vReason = x => x.state === 'closed' ? (x.credit != null && x.credit < 0 ? 'Overdraft used up · credit ' + fmtM3(x.credit) + ' m³' : x.credit === 0 ? 'Credit used up' : 'Closed by the meter') : (x.credit != null ? 'Credit ' + fmtM3(x.credit) + ' m³' : 'Supply restored');
+  const valveCard = card('Valve history', MP_IC.valve, vCur ? pill('Valve ' + vCur.state, vCur.state === 'open' ? MPC.okText : MPC.bad, vCur.state === 'open' ? MPC.okBg : MPC.badBg) : null,
+    !VH || (VH.status === 'loading' && !VH.data) ? empty('Loading valve history…') : VH.status === 'error' && !VH.data ? errBox(VH.error) : VH.data && !VH.data.enabled ? empty('Valve history needs the API database.') : !vpts.length ? empty('No valve state in the last ' + VH.data.days + ' days.') :
+    e('div', null,
+      e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: '10px 12px', marginBottom: 14}},
+        kv('Current state', vCur.state === 'open' ? 'Open' : 'Closed', {color: vCur.state === 'open' ? MPC.okText : MPC.bad}),
+        kv(vCur.first ? 'At least since' : 'Since', fmtDT(vCur.t).slice(0, 18)),
+        kv('Closures', closures + ' in ' + durTxt(vSpan)),
+        kv('Time closed', durTxt(closedMs) + ' (' + Math.round(closedMs / vSpan * 100) + '%)')),
+      e('div', {style: {fontSize: 11, fontWeight: 600, color: MPC.mute, marginBottom: 6}}, 'Timeline'),
+      e('div', {style: {position: 'relative', height: 22, borderRadius: 5, overflow: 'hidden', background: MPC.greyBg, border: '1px solid ' + MPC.line2}},
+        vSegs.map((x, k) => e('div', {key: k, title: (x.state === 'open' ? 'Open' : 'Closed') + ' · ' + fmtDT(new Date(x.a).toISOString()).slice(0, 18) + ' → ' + (k + 1 < vSegs.length ? fmtDT(new Date(x.b).toISOString()).slice(0, 18) : 'now'),
+          style: {position: 'absolute', top: 0, bottom: 0, left: ((x.a - vT0) / vSpan * 100) + '%', width: Math.max(0.4, (x.b - x.a) / vSpan * 100) + '%', background: vTone(x.state), opacity: .85}}))),
+      e('div', {style: {display: 'flex', justifyContent: 'space-between', fontSize: 10, color: MPC.faint, marginTop: 4}}, e('span', null, fmtDT(vpts[0].t).slice(0, 18)), e('span', null, 'now')),
+      e('div', {style: {display: 'flex', gap: 14, fontSize: 10.5, color: MPC.mute, margin: '6px 0 12px'}}, [[MPC.ok, 'Open'], [MPC.bad, 'Closed']].map(l => e('span', {key: l[1], style: {display: 'inline-flex', alignItems: 'center', gap: 5}}, e('span', {style: {width: 9, height: 9, borderRadius: 2, background: l[0]}}), l[1]))),
+      e('div', {style: {fontSize: 11, fontWeight: 600, color: MPC.mute, marginBottom: 6}}, 'Valve events'),
+      e('div', {style: {border: '1px solid ' + MPC.line2, borderRadius: 6, overflow: 'hidden'}}, vEv.slice().reverse().slice(0, 12).map((x, k) => e('div', {key: x.t, style: {display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderTop: k ? '1px solid ' + MPC.line2 : 'none', fontSize: 11.5}},
+        e('span', {style: {width: 8, height: 8, borderRadius: '50%', background: vTone(x.state), flex: 'none'}}),
+        e('span', {style: {fontWeight: 600, width: 120, flex: 'none', color: x.state === 'open' ? MPC.okText : MPC.bad}}, x.first ? (x.state === 'open' ? 'Open' : 'Closed') + ' (first record)' : x.state === 'open' ? 'Valve opened' : 'Valve closed'),
+        e('span', {style: {flex: 1, minWidth: 0, color: MPC.ink2}}, vReason(x)),
+        e('span', {style: {color: MPC.mute, whiteSpace: 'nowrap', textAlign: 'right'}}, x.first ? fmtDT(x.t).slice(0, 18) : 'Between ' + vShort(x.prevAt) + ' and ' + vShort(x.t))))),
+      e('div', {style: {marginTop: 8, fontSize: 10.5, color: MPC.mute, lineHeight: 1.5}}, 'From ' + vpts.length + ' stored reports over the last ' + VH.data.days + ' days. The meter reports its valve only in its data reports (motor status 1 = open, 2 = closed), about every 4 hours, so each change happened between the two reports shown.'))
+  , {height: '100%'});
 
   // meter display parameters
   const shown = disp.filter(x => x.v != null).length;
@@ -2511,6 +2554,7 @@ function renderLiveMeter(self, eui) {
     row([[consCard, 2, 520], [client, 1, 300]]),
     row([[traffic, 2, 520], [chans, 1, 300]]),
     row([[info, 1, 340], [picture, 1, 280], [battCard, 1, 300]]),
+    row([[valveCard, 1, 640]]),
     row([[dataReport || statusFrame, 1, 340], [counter, 1, 300]]),
     row([[upsTable, 1, 640]]),
     row([[conn, 1, 380]]));
