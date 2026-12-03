@@ -115,7 +115,8 @@ export const MODELS: Record<ModelKey, MeterModel> = {
     description: 'Lesira water meter (JoinEUI 70B3D576AE000017). Placeholder codec: raw frames only until the vendor codec is supplied. Codec: server/codec/lesira.js.',
     codecFiles: ['lesira.js'],
     uplinkIntervalS: 24 * 3600,
-    portLabels: { 0: 'MAC commands' },
+    // Port map from the existing LEEROY system, which these meters use.
+    portLabels: { 0: 'MAC commands', 5: 'ACK-ACK', 37: 'Installation', 60: 'Midnight data', 61: 'Live data', 65: 'Tamper alarm', 66: 'Burst alarm', 210: 'Credit', 225: 'Come back' },
     display: [],
   },
 };

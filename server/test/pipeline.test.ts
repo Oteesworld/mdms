@@ -512,7 +512,8 @@ test('Lesira: placeholder codec returns raw frames as data; CSV name separate fr
   assert.equal(MODELS.lesira.profileName, 'Lesira');
   const c = loadCodec(codecSource('lesira'));
   const r = c.decodeUplink({ bytes: [0x01, 0xab], fPort: 5 });
-  assert.equal(JSON.stringify(r.data), JSON.stringify({ model: 'lesira', fPort: 5, rawHex: '01ab', length: 2, decoded: false }));
+  assert.equal(JSON.stringify(r.data), JSON.stringify({ model: 'lesira', fPort: 5, portLabel: 'ACK-ACK', rawHex: '01ab', length: 2, decoded: false }));
+  assert.equal(decodeLocally(hex('0687000000'), 60, 'lesira').message_label, 'Midnight data');
   const out = decodeLocally(hex('01ab'), 5, 'lesira');
   assert.equal(out.decoded, false);
   assert.equal(out.raw_hex, '01ab');
