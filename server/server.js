@@ -4,7 +4,7 @@
 const http = require('http');
 const store = require('./store');
 const vm = require('vm');
-const TRACKED = (process.env.TRACKED_DEVICES || '004a7701240c1fc9,004a7701240c2033,8695311001828500').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+const TRACKED = (process.env.TRACKED_DEVICES || '004a7701240c1fc9,004a7701240c2033,8695311001828500,9cd9cb00000344b0').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 const INGEST_SECRET = process.env.INGEST_SECRET || '';
 const POLL_MINUTES = Number(process.env.POLL_MINUTES || 5);
 

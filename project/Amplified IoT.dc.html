@@ -1968,7 +1968,9 @@ function renderGatewaysPage(self) {
 
 // ---------- Live meter from ChirpStack (shown above the demo meters) ----------
 // Live ChirpStack meters shown at the top of the meter register, in this order.
-const LIVE_EUIS = ['004a7701240c1fc9', '004a7701240c2033', '8695311001828500'];
+const LIVE_EUIS = ['004a7701240c1fc9', '004a7701240c2033', '8695311001828500', '9cd9cb00000344b0'];
+// Live devices that are neither SH (C7 protocol) nor Honeywell meters: shown with a generic layout of whatever their ChirpStack codec decodes.
+const LIVE_GENERIC = ['9cd9cb00000344b0'];
 const LIVE_ONLINE_HOURS = 6; // the meter reports about every 4 hours
 function liveLoad(self, force, eui) {
   eui = eui || LIVE_EUIS[0];
@@ -1987,6 +1989,11 @@ const liveUpsWithReport = d => { const ups = liveUps(d), sr = d.storedDataReport
 const isHwDev = d => /honeywell|869531/i.test(((d.device.deviceProfile || {}).name || '') + ' ' + (d.device.description || '')) || liveUps(d).some(u => u.object && u.object.cycleType);
 const liveOnline = d => d.device.lastSeenAt && (Date.now() - new Date(d.device.lastSeenAt).getTime()) < (isHwDev(d) ? 26 : LIVE_ONLINE_HOURS) * 3600e3;
 const hwReports = d => liveUps(d).filter(u => u.object && u.object.cycleType);
+const isGenDev = d => LIVE_GENERIC.indexOf(d.device.devEui.toLowerCase()) >= 0 && !isHwDev(d);
+const devModel = d => isHwDev(d) ? 'Honeywell 869531' : isGenDev(d) ? ((d.device.deviceProfile || {}).name || 'LoRaWAN device') : 'SH ultrasonic STS';
+// flatten a decoded object into [key, value] rows (nested keys joined with dots)
+const flatObj = (o, pre, out) => { out = out || []; Object.keys(o || {}).forEach(k => { const v = o[k], key = pre ? pre + '.' + k : k;
+  if (v && typeof v === 'object' && !Array.isArray(v)) flatObj(v, key, out); else out.push([key, Array.isArray(v) ? (v.length > 6 ? '[' + v.length + ' items]' : JSON.stringify(v)) : String(v)]); }); return out; };
 // C2 status frame (SH Meters): layout not in the vendor spec; split into the same raw fields as the ChirpStack codec.
 const c2Fields = hex => { if (!hex || hex.length < 24) return null; const bcd = s => /^[0-9]+$/.test(s) ? parseInt(s, 10) / 100 : null;
   return {a: parseInt(hex.slice(2, 8), 16), b: parseInt(hex.slice(8, 16), 16), c: bcd(hex.slice(16, 20)), d: bcd(hex.slice(20, 24)), flags: hex.slice(24, 26)}; };
@@ -2099,10 +2106,10 @@ function liveRowCells(self, b, txt, eui) {
   const ups = liveUps(d), up = ups[0], rx = up && up.rx && up.rx[0], gw = rx && d.gateways[rx.gatewayId];
   const on = liveOnline(d);
   const r = [txt((d.device.tags.serial || d.device.name), {mono: true, bold: true, color: '#00468C'}), txt(d.device.devEui.toUpperCase(), {mono: true, color: '#767E89'}),
-    txt(isHwDev(d) ? 'Honeywell 869531 · live' : 'SH ultrasonic STS · live', {color: '#00468C', bold: true}), txt(LIVE_ASSIGN[eui] ? orgModel(LIVE_ASSIGN[eui].kind, LIVE_ASSIGN[eui].i).name + ' · ' + LIVE_ASSIGN[eui].site : d.device.name + ' (unassigned)', {bold: !!LIVE_ASSIGN[eui]}), txt('—', {color: '#767E89'}),
+    txt(devModel(d) + ' · live', {color: '#00468C', bold: true}), txt(LIVE_ASSIGN[eui] ? orgModel(LIVE_ASSIGN[eui].kind, LIVE_ASSIGN[eui].i).name + ' · ' + LIVE_ASSIGN[eui].site : d.device.name + ' (unassigned)', {bold: !!LIVE_ASSIGN[eui]}), txt('—', {color: '#767E89'}),
     txt(gw ? gw.name : (rx ? rx.gatewayId : '—'), {mono: true}),
     txt(rx ? rx.rssi + ' / SF' + (up.sf || '') : '—', {mono: true, align: 'right', color: rx && rx.rssi < -105 ? '#965A00' : '#181D23'}),
-    txt((() => { if (isHwDev(d)) { const s0 = d.device.deviceStatus; return s0 && s0.batteryLevel >= 0 ? Math.round(s0.batteryLevel) + '%' : 'n/a'; } const c = liveUpsWithReport(d).find(isC7); return c && isLive(c.time) && typeof c.object.voltageRtu === 'number' ? c.object.voltageRtu.toFixed(2) + ' V' : 'n/a'; })(), {mono: true, align: 'right', color: '#767E89'}),
+    txt((() => { if (isHwDev(d) || isGenDev(d)) { const s0 = d.device.deviceStatus; return s0 && s0.batteryLevel >= 0 ? Math.round(s0.batteryLevel) + '%' : 'n/a'; } const c = liveUpsWithReport(d).find(isC7); return c && isLive(c.time) && typeof c.object.voltageRtu === 'number' ? c.object.voltageRtu.toFixed(2) + ' V' : 'n/a'; })(), {mono: true, align: 'right', color: '#767E89'}),
     txt(relTime(d.device.lastSeenAt), {mono: true, align: 'right', color: '#767E89'}), b(on ? 'Online' : 'Offline')];
   r.live = true; return r;
 }
@@ -2203,14 +2210,14 @@ function renderLiveMeter(self, eui) {
     if (s && s.datasets[0]) s.timestamps.forEach((t, k) => { const v = s.datasets[0].data[k]; if (v) pts.push([lab(t), Math.round(v * 10) / 10]); });
     chart = pts.length > 1 ? line(pts.map(p => p[1]), pts.map(p => p[0]), ds === 'RSSI' ? {min: -125, max: -75, grid: [-120, -100, -80], unit: ' dBm', color: MPC.blue, fill: '#F2F6FB', every: Math.max(1, Math.ceil(pts.length / 8)), dots: true, w: 520, h: 170} : {min: -10, max: 15, grid: [-5, 0, 10], unit: ' dB', color: MPC.teal, fill: '#EEF5F5', every: Math.max(1, Math.ceil(pts.length / 8)), dots: true, w: 520, h: 170}) : empty('Not enough uplinks in this period to draw a trend.'); }
   const traffic = card('Uplinks & signal', MP_IC.chart, e('div', {style: {display: 'flex', gap: 6, flexWrap: 'wrap'}}, seg(['Uplinks', 'RSSI', 'SNR'], ds, 'lvTab'), seg(['24h', '30d'], rg, 'lvRange')), e('div', null,
-    e('div', {style: {fontSize: 11.5, color: MPC.mute, marginBottom: 10}}, ds === 'Uplinks' ? 'Frames received per ' + (rg === '24h' ? 'hour' : 'day') + '. The meter sends a status frame about every 4 hours.' : 'Average ' + ds + ' per ' + (rg === '24h' ? 'hour' : 'day') + ' at the receiving gateway (periods without uplinks are skipped).'),
+    e('div', {style: {fontSize: 11.5, color: MPC.mute, marginBottom: 10}}, ds === 'Uplinks' ? 'Frames received per ' + (rg === '24h' ? 'hour' : 'day') + '.' + (isGenDev(d) ? '' : isHwDev(d) ? ' The meter sends one report a day.' : ' The meter sends a status frame about every 4 hours.') : 'Average ' + ds + ' per ' + (rg === '24h' ? 'hour' : 'day') + ' at the receiving gateway (periods without uplinks are skipped).'),
     chart), {height: '100%'});
 
   // device info
   const p = dev.deviceProfile || {};
   const info = card('Device information', MP_IC.chip, null, e('div', {style: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 12px'}},
     kv('Meter serial', dev.tags.serial || '—'), kv('Meter address', meterAddrOf(d) || '—'), kv('DevEUI', dev.devEui.toUpperCase()), kv('JoinEUI', dev.joinEui.toUpperCase()),
-    kv('Device name', dev.name), kv('Model', isHwDev(d) ? 'Honeywell · 869531 series' : 'SH-L-EU868 ultrasonic'), e('div', {key: 'ds', style: {gridColumn: '1 / -1'}}, kv('Description', dev.description)),
+    kv('Device name', dev.name), kv('Model', isHwDev(d) ? 'Honeywell · 869531 series' : isGenDev(d) ? devModel(d) : 'SH-L-EU868 ultrasonic'), e('div', {key: 'ds', style: {gridColumn: '1 / -1'}}, kv('Description', dev.description)),
     kv('Application', dev.applicationName), kv('Device profile', p.name || '—'), kv('LoRaWAN', 'Class ' + dev.classEnabled + ' · ' + (p.supportsOtaa ? 'OTAA' : 'ABP') + ' · ' + (p.macVersion || '')),
     kv('Region', (p.regionConfigId || '').toUpperCase()), kv('Added to network', fmtDT(dev.createdAt)), kv('Last seen', fmtDT(dev.lastSeenAt)), kv('State', dev.isDisabled ? 'Disabled' : 'Enabled', {color: dev.isDisabled ? MPC.bad : MPC.okText}),
     (() => { const hw = isHwDev(d) && hwReports(d)[0], pct = hw && hw.object.valve ? hw.object.valve.openPercentage : null;
@@ -2384,6 +2391,47 @@ function renderLiveMeter(self, eui) {
   const row = kids => e('div', {style: {display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 10}}, kids.map((k, i) => e('div', {key: i, style: {flex: (k[1] || 1) + ' 1 ' + (k[2] || 320) + 'px', minWidth: 0, maxWidth: '100%'}}, k[0])));
   const banner = (tone, bg, border, icon, title, text) => e('div', {style: {display: 'flex', gap: 10, alignItems: 'flex-start', background: bg, border: '1px solid ' + border, borderRadius: 8, padding: '10px 12px', marginBottom: 10}},
     e('span', {style: {color: tone}}, ic(icon, 16)), e('div', {style: {fontSize: 12, color: tone}}, e('b', null, title + ' '), text));
+  if (isGenDev(d)) {
+    // ---- generic layout: the device's own codec output, link quality and uplink history ----
+    const gUps = ups.filter(u => u.fPort > 0), gLast = gUps.find(u => u.object && Object.keys(u.object).length), gRows = gLast ? flatObj(gLast.object) : [];
+    const ports = {}; gUps.forEach(u => { ports[u.fPort] = (ports[u.fPort] || 0) + 1; });
+    const stat = dev.deviceStatus || {}, up = last;
+    const gHeader = e('div', {style: {background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8, padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 10}},
+      e('div', {style: {width: 46, height: 46, borderRadius: 9, background: MPC.blueSoft, color: MPC.blue, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none'}}, ic(MP_IC.chip, 24)),
+      e('div', {style: {flex: '1 1 300px', minWidth: 0}},
+        e('div', {style: {display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'}}, e('span', {style: {fontSize: 18, fontWeight: 600}}, dev.tags.serial || dev.name || dev.devEui.toUpperCase()),
+          pill(on ? 'Online' : 'Offline', on ? MPC.okText : MPC.bad, on ? MPC.okBg : MPC.badBg, on ? MPC.ok : MPC.bad), pill('Live', MPC.blue, MPC.blueSoft)),
+        e('div', {style: {fontSize: 11.5, color: MPC.mute, marginTop: 4, display: 'flex', gap: 14, flexWrap: 'wrap'}},
+          e('span', null, [dev.name, dev.description].filter(Boolean).join(' · ')), e('span', null, 'DevEUI ' + dev.devEui.toUpperCase()),
+          e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 5, color: on ? MPC.okText : MPC.mute, fontWeight: 600}}, ic(MP_IC.clock, 13), 'Last uplink ' + fmtDT(dev.lastSeenAt) + ' · ' + relTime(dev.lastSeenAt)))),
+      e('a', {href: CS_CONSOLE + '/#/tenants/6c5d8987-2305-4194-b4ac-44b5501af209/applications/' + dev.applicationId + '/devices/' + dev.devEui, target: '_blank', rel: 'noopener', style: {height: 32, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid ' + MPC.line, color: MPC.ink2, fontSize: 11.5, fontWeight: 600, textDecoration: 'none'}}, 'Open in ChirpStack'));
+    const gTiles = e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(165px,1fr))', gap: 10, marginBottom: 10}}, [
+      ['Last uplink', MP_IC.clock, relTime(dev.lastSeenAt), up ? 'fPort ' + up.fPort + ' · FCnt ' + up.fCnt : '—', on ? MPC.ok : MPC.bad],
+      ['Signal', MP_IC.signal, rx0 ? rx0.rssi + ' dBm' : '—', rx0 ? 'SNR ' + rx0.snr + ' dB · ' + gwName(rx0.gatewayId) : '', MPC.blue],
+      ['Uplinks · 24 h', GW_IC.rx, N(Math.round(sum(d.link24h.rxPackets))), N(Math.round(sum(d.link30d.rxPackets))) + ' in 30 days', MPC.blue],
+      ['Ports in use', GW_IC.wave, String(Object.keys(ports).length || '—'), Object.keys(ports).sort((a, b) => a - b).map(k => 'p' + k + ' ×' + ports[k]).join(' · ') || 'No data frames yet', MPC.teal],
+      ['Battery', MP_IC.battery, stat.batteryLevel >= 0 ? Math.round(stat.batteryLevel) + '%' : '—', stat.batteryLevel >= 0 ? 'LoRaWAN device status' : 'Not reported by the device yet', MPC.mute]
+    ].map(t => e('div', {key: t[0], style: {background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8, padding: '11px 13px', minWidth: 0}},
+      e('div', {style: {display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, color: MPC.mute, marginBottom: 6}}, ic(t[1], 13, t[4]), t[0]),
+      e('div', {style: {fontSize: 17, fontWeight: 600, letterSpacing: '-.4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}, t[2]),
+      e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}, title: t[3]}, t[3]))));
+    const gData = card('Latest decoded data', MP_IC.gauge, gLast ? e('span', {style: {fontSize: 10.5, color: MPC.mute}}, 'fPort ' + gLast.fPort + ' · ' + fmtDT(gLast.time)) : null,
+      gLast ? e('div', null, e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(170px,1fr))', gap: '10px 12px'}}, gRows.slice(0, 40).map(r => e('div', {key: r[0]}, kv(r[0], r[1])))),
+          gRows.length > 40 ? e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 8}}, (gRows.length - 40) + ' more fields not shown') : null,
+          e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 10}}, 'Values as decoded by the device profile codec in ChirpStack (' + ((dev.deviceProfile || {}).name || 'no profile name') + ').'))
+        : e('div', null, empty(gUps.length ? 'The device profile codec returned no decoded fields. Raw payloads are in the uplink list below.' : 'No data uplinks yet.'),
+          up && up.dataHex ? e('div', {style: {fontSize: 11, color: MPC.mute, marginTop: 6, wordBreak: 'break-all'}}, 'Latest payload (fPort ' + up.fPort + '): ' + up.dataHex.toUpperCase()) : null), {height: '100%'});
+    const gInfo = card('Device information', MP_IC.chip, null, e('div', {style: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 12px'}},
+      kv('DevEUI', dev.devEui.toUpperCase()), kv('JoinEUI', dev.joinEui.toUpperCase()), kv('Device name', dev.name || '—'), kv('Serial', dev.tags.serial || '—'),
+      e('div', {key: 'ds', style: {gridColumn: '1 / -1'}}, kv('Description', dev.description || '—')),
+      kv('Application', dev.applicationName), kv('Device profile', p.name || '—'), kv('LoRaWAN', 'Class ' + dev.classEnabled + ' · ' + (p.supportsOtaa ? 'OTAA' : 'ABP') + ' · ' + (p.macVersion || '')),
+      kv('Region', p.regionConfigId || '—'), kv('Added to network', fmtDT(dev.createdAt)), kv('Last seen', fmtDT(dev.lastSeenAt)), kv('State', dev.isDisabled ? 'Disabled' : 'Enabled', {color: dev.isDisabled ? MPC.bad : MPC.okText})), {height: '100%'});
+    return e('div', null, back, bar, L.status === 'error' ? errBox(L.error + ' Showing the last data received.') : null, gHeader, gTiles,
+      row([[gData, 2, 520], [client, 1, 300]]),
+      row([[gInfo, 1, 380], [traffic, 2, 520]]),
+      row([[upsTable, 1, 640]]),
+      row([[conn, 1, 380], [chans, 1, 320]]));
+  }
   if (isHwDev(d)) {
     // ---- Honeywell layout: one report a day; values older than one report cycle (26 h) are not shown ----
     const reps = hwReports(d), hr = reps[0], ho = hr && hr.object, liveRep = hr && (Date.now() - new Date(hr.time).getTime()) < 26 * 3600e3;
