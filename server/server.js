@@ -240,6 +240,8 @@ http.createServer(async (req, res) => {
   console.log('Leeroy MDMS API listening on ' + PORT + ' -> ' + CS_URL + (store.enabled() ? ' · history storage on' : ' · history storage off (no DATABASE_URL)'));
   if (store.enabled()) {
     store.db().then(() => console.log('database ready')).then(() => store.renormalize()).then(n => n && console.log('re-decoded ' + n + ' stored SH frames from raw bytes'))
+      .then(() => store.recentFrames('8695311001828500', 8)).then(rows => rows.forEach(r => console.log('recent frame 8695311001828500 ' + r.received_at.toISOString() + ' fCnt ' + r.f_cnt + ' fPort ' + r.f_port +
+        ' hex=' + (r.payload_hex || '') + ' object=' + JSON.stringify(r.object || {}).slice(0, 1500))))
       .then(() => store.recentFrames('004a7701240c2033', 12)).then(rows => rows.forEach(r => console.log('recent frame 004a7701240c2033 ' + r.received_at.toISOString() + ' fCnt ' + r.f_cnt + ' fPort ' + r.f_port +
         store.valveSummary({fPort: r.f_port, dataHex: r.payload_hex || '', object: {}})))).catch(e => console.error('database error: ' + e.message));
     setTimeout(pollEvents, 5000);

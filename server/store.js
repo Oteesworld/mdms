@@ -262,7 +262,7 @@ async function valveHistory(devEui, days) {
 // Recent raw frames of a device, newest first (diagnostics).
 async function recentFrames(devEui, n) {
   const p = await db(); if (!p) return [];
-  return (await p.query('SELECT received_at, f_port, f_cnt, payload_hex FROM meter_uplinks WHERE dev_eui = $1 ORDER BY received_at DESC LIMIT $2', [devEui.toLowerCase(), n])).rows;
+  return (await p.query('SELECT received_at, f_port, f_cnt, payload_hex, object FROM meter_uplinks WHERE dev_eui = $1 ORDER BY received_at DESC LIMIT $2', [devEui.toLowerCase(), n])).rows;
 }
 
 // One-line summary of an SH frame's valve-related fields, for the logs.
