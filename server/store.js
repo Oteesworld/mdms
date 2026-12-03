@@ -235,4 +235,18 @@ async function renormalize() {
   return n;
 }
 
-module.exports = {enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
+// Recent raw frames of a device, newest first (diagnostics).
+async function recentFrames(devEui, n) {
+  const p = await db(); if (!p) return [];
+  return (await p.query('SELECT received_at, f_port, f_cnt, payload_hex FROM meter_uplinks WHERE dev_eui = $1 ORDER BY received_at DESC LIMIT $2', [devEui.toLowerCase(), n])).rows;
+}
+
+// One-line summary of an SH frame's valve-related fields, for the logs.
+function valveSummary(ev) {
+  const o = (normalize(ev).object) || {};
+  if (!o.function_code) return '';
+  return ' ' + o.function_code + (o.valveState ? ' valveState=' + o.valveState : '') + (o.valveAlarm != null ? ' valveBit=' + o.valveAlarm : '') + (o.motorStatus != null ? ' motor=' + o.motorStatus : '') +
+    (o.totalPurchase != null ? ' credit=' + Math.round((o.totalPurchase - (o.totalConsumption || 0)) * 1000) / 1000 : '') + ' hex=' + (ev.dataHex || '');
+}
+
+module.exports = {recentFrames, valveSummary, enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};

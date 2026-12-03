@@ -236,7 +236,9 @@ http.createServer(async (req, res) => {
 }).listen(PORT, () => {
   console.log('Leeroy MDMS API listening on ' + PORT + ' -> ' + CS_URL + (store.enabled() ? ' · history storage on' : ' · history storage off (no DATABASE_URL)'));
   if (store.enabled()) {
-    store.db().then(() => console.log('database ready')).then(() => store.renormalize()).then(n => n && console.log('re-decoded ' + n + ' stored SH frames from raw bytes')).catch(e => console.error('database error: ' + e.message));
+    store.db().then(() => console.log('database ready')).then(() => store.renormalize()).then(n => n && console.log('re-decoded ' + n + ' stored SH frames from raw bytes'))
+      .then(() => store.recentFrames('004a7701240c2033', 12)).then(rows => rows.forEach(r => console.log('recent frame 004a7701240c2033 ' + r.received_at.toISOString() + ' fCnt ' + r.f_cnt + ' fPort ' + r.f_port +
+        store.valveSummary({fPort: r.f_port, dataHex: r.payload_hex || '', object: {}})))).catch(e => console.error('database error: ' + e.message));
     setTimeout(pollEvents, 5000);
     setInterval(pollEvents, POLL_MINUTES * 60e3);
     // Free Render web services sleep after 15 minutes without inbound traffic, which would stop the
@@ -269,6 +271,6 @@ async function ingest(req, u) {
   const ev = {devEui: di.devEui, id: j.deduplicationId, time: j.time, fPort: j.fPort, fCnt: j.fCnt, object: j.object || null,
     dataHex: j.data ? Buffer.from(j.data, 'base64').toString('hex') : '', rx: (j.rxInfo || []).map(x => ({gatewayId: x.gatewayId, rssi: x.rssi, snr: x.snr}))};
   const stored = await store.storeUplink(ev, 'http-integration');
-  console.log(new Date().toISOString() + ' http-integration uplink ' + (ev.devEui || '?') + ' fCnt ' + ev.fCnt + ' fPort ' + ev.fPort + (stored ? ' stored' : ' (duplicate)'));
+  console.log(new Date().toISOString() + ' http-integration uplink ' + (ev.devEui || '?') + ' fCnt ' + ev.fCnt + ' fPort ' + ev.fPort + (stored ? ' stored' : ' (duplicate)') + store.valveSummary(ev));
   return [200, {stored}];
 }
