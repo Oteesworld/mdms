@@ -43,10 +43,12 @@ export interface MeterRow {
   longitude?: number;
   description?: string;
   model?: string;
+  name?: string;
 }
 
 const HEADER_ALIASES: Record<string, keyof MeterRow> = {
-  serial: 'serial', meter: 'serial', meter_no: 'serial', meterno: 'serial', meter_serial: 'serial', name: 'serial',
+  serial: 'serial', meter: 'serial', meter_no: 'serial', meterno: 'serial', meter_serial: 'serial', meter_number: 'serial',
+  name: 'name', device_name: 'name',
   addr: 'devAddr', devaddr: 'devAddr', dev_addr: 'devAddr', address: 'devAddr',
   deveui: 'devEui', dev_eui: 'devEui', eui: 'devEui',
   appeui: 'joinEui', app_eui: 'joinEui', joineui: 'joinEui', join_eui: 'joinEui',
@@ -107,6 +109,7 @@ export function parseMeterCsv(text: string): { rows: MeterRow[]; errors: string[
       appKey: cleanHex(rec.appKey),
       description: rec.description || undefined,
       model: rec.model || undefined,
+      name: rec.name || undefined,
       latitude: rec.latitude ? Number(rec.latitude) : undefined,
       longitude: rec.longitude ? Number(rec.longitude) : undefined,
     };
@@ -119,7 +122,7 @@ export function parseMeterCsv(text: string): { rows: MeterRow[]; errors: string[
     if (row.devAddr && !/^[0-9a-f]{1,20}$/.test(row.devAddr)) problems.push('ADDR must be hex/decimal digits');
     if (row.latitude !== undefined && !(Math.abs(row.latitude) <= 90)) problems.push('bad latitude');
     if (row.longitude !== undefined && !(Math.abs(row.longitude) <= 180)) problems.push('bad longitude');
-    if (row.model && !parseModel(row.model)) problems.push(`unknown model "${row.model}" (sh, kalahari, honeywell)`);
+    if (row.model && !parseModel(row.model)) problems.push(`unknown model "${row.model}" (sh, kalahari, honeywell, lesira)`);
     if (seen.has(row.devEui)) problems.push(`duplicate DevEUI ${row.devEui}`);
     seen.add(row.devEui);
     if (problems.length) errors.push(`line ${row.line}${row.serial ? ` (${row.serial})` : ''}: ${problems.join('; ')}`);
@@ -276,7 +279,7 @@ async function main(argv: string[]) {
 
     case 'codec:push': {
       const only = values.model ? parseModel(values.model) : null;
-      if (values.model && !only) throw new Error('--model must be sh, kalahari or honeywell');
+      if (values.model && !only) throw new Error('--model must be sh, kalahari, honeywell or lesira');
       const cs = api();
       const tenantId = await cs.resolveTenantId(config.chirpstack.tenantId);
       await ensureProfiles(cs, tenantId, only);
@@ -287,7 +290,7 @@ async function main(argv: string[]) {
       const [eui, modelArg] = positionals;
       const devEui = cleanHex(eui);
       const model = parseModel(modelArg);
-      if (!HEX(16).test(devEui) || !model) throw new Error('usage: meters:set-model <devEui> sh|kalahari|honeywell');
+      if (!HEX(16).test(devEui) || !model) throw new Error('usage: meters:set-model <devEui> sh|kalahari|honeywell|lesira');
       const cs = api();
       const ctx = await context(cs);
       const profileId = ctx.profiles[model];
@@ -397,7 +400,7 @@ async function main(argv: string[]) {
       const ctx = await context(cs);
       if (!ctx.applicationId) throw new Error('Run "npm run cs -- setup" first.');
       const flagModel = values.model ? parseModel(values.model) : null;
-      if (values.model && !flagModel) throw new Error('--model must be sh, kalahari or honeywell');
+      if (values.model && !flagModel) throw new Error('--model must be sh, kalahari, honeywell or lesira');
       let created = 0;
       let updated = 0;
       let failed = 0;
@@ -422,7 +425,7 @@ async function main(argv: string[]) {
             devEui: r.devEui,
             joinEui: r.joinEui,
             appKey: r.appKey,
-            name: r.serial || `WM-${r.devEui.slice(-6).toUpperCase()}`,
+            name: r.name || r.serial || `WM-${r.devEui.slice(-6).toUpperCase()}`,
             description: r.description,
             tags,
           });

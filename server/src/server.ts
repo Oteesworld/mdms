@@ -57,7 +57,7 @@ export function meterClockDriftS(meterTime: unknown, receivedAt: unknown, timeZo
 /** The meter's display parameters with their latest known values (null = never reported). */
 function displayFor(row: Row) {
   const k = modelForProfile(row.device_profile as string | null);
-  if (!k) return null;
+  if (!k || !MODELS[k].display.length) return null;
   let state: { values: Record<string, unknown>; at: Record<string, string> } = { values: {}, at: {} };
   try {
     if (row.state_json) state = JSON.parse(String(row.state_json));

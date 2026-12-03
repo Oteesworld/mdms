@@ -505,3 +505,18 @@ test('meter display keeps the latest value of every page across messages', async
   await app.close();
   store.close();
 });
+
+test('Lesira: placeholder codec returns raw frames as data; CSV name separate from meter number', async () => {
+  const { parseModel, MODELS } = await import('../src/models.ts');
+  assert.equal(parseModel('Lesira'), 'lesira');
+  assert.equal(MODELS.lesira.profileName, 'Lesira');
+  const c = loadCodec(codecSource('lesira'));
+  const r = c.decodeUplink({ bytes: [0x01, 0xab], fPort: 5 });
+  assert.equal(JSON.stringify(r.data), JSON.stringify({ model: 'lesira', fPort: 5, rawHex: '01ab', length: 2, decoded: false }));
+  const out = decodeLocally(hex('01ab'), 5, 'lesira');
+  assert.equal(out.decoded, false);
+  assert.equal(out.raw_hex, '01ab');
+  const { rows } = parseMeterCsv('name,meter_number,deveui,appeui,appkey,model\nLesira,SPMC270002141927,9CD9CB00000344B0,70B3D576AE000017,00112233445566778899AABBCCDDEEFF,lesira');
+  assert.equal(rows[0].name, 'Lesira');
+  assert.equal(rows[0].serial, 'SPMC270002141927');
+});
