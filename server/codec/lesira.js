@@ -2,7 +2,9 @@
  * ChirpStack codec: Lesira water meter (device profile "Lesira").
  *
  * PLACEHOLDER until the vendor codec / payload specification is supplied.
- * It decodes nothing; it returns every uplink as data (fPort, hex, length) so
+ * It labels the port (port map from the existing LEEROY system, which these
+ * meters use: 60 midnight data, 61 live data, ...) but decodes no values; it
+ * returns every uplink as data (fPort, label, hex, length) so
  * ChirpStack logs no UPLINK_CODEC errors and the raw frames are kept for later
  * decoding. Replace this file (or the codec on the "Lesira" device profile) with
  * the vendor's codec when available; the mdms dashboard shows raw frames until then.
@@ -14,12 +16,20 @@ function lesiraHex(bytes) {
   return s;
 }
 
+// Port map from the existing LEEROY system.
+var LESIRA_PORTS = {
+  0: 'MAC commands', 5: 'ACK-ACK', 37: 'Installation', 60: 'Midnight data', 61: 'Live data',
+  65: 'Tamper alarm', 66: 'Burst alarm', 210: 'Credit', 225: 'Come back'
+};
+
 function decodeUplink(input) {
   var bytes = (input && input.bytes) || [];
+  var fPort = input && input.fPort;
   return {
     data: {
       model: 'lesira',
-      fPort: input && input.fPort,
+      fPort: fPort,
+      portLabel: LESIRA_PORTS[fPort] || 'Port ' + fPort,
       rawHex: lesiraHex(bytes),
       length: bytes.length,
       decoded: false
