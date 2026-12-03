@@ -1989,6 +1989,9 @@ const liveUpsWithReport = d => { const ups = liveUps(d), sr = d.storedDataReport
 const isHwDev = d => /honeywell|869531/i.test(((d.device.deviceProfile || {}).name || '') + ' ' + (d.device.description || '')) || liveUps(d).some(u => u.object && u.object.cycleType);
 const liveOnline = d => d.device.lastSeenAt && (Date.now() - new Date(d.device.lastSeenAt).getTime()) < (isHwDev(d) ? 26 : LIVE_ONLINE_HOURS) * 3600e3;
 const hwReports = d => liveUps(d).filter(u => u.object && u.object.cycleType);
+// Honeywell frames: fPort 10 daily data report (cycleType), fPort 121 version info, fPort 0 MAC only.
+const hwFrameLabel = u => { const o = u.object || {}; return o.cycleType ? 'Daily data report' : o.softwareVersion || o.hardwareVersion ? 'Version info' : u.fPort === 0 ? 'MAC commands' : (o.message_label || 'Frame'); };
+const hwVersions = d => { const u = (d.events || []).find(x => x.type === 'up' && x.object && (x.object.softwareVersion || x.object.hardwareVersion)); return u ? Object.assign({time: u.time}, u.object) : null; };
 const isGenDev = d => LIVE_GENERIC.indexOf(d.device.devEui.toLowerCase()) >= 0 && !isHwDev(d);
 const devModel = d => isHwDev(d) ? 'Honeywell 869531' : isGenDev(d) ? ((d.device.deviceProfile || {}).name || 'LoRaWAN device') : 'SH ultrasonic STS';
 // flatten a decoded object into [key, value] rows (nested keys joined with dots)
@@ -2234,7 +2237,8 @@ function renderLiveMeter(self, eui) {
   const p = dev.deviceProfile || {};
   const info = card('Device information', MP_IC.chip, null, e('div', {style: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 12px'}},
     kv('Meter serial', dev.tags.serial || '—'), kv('Meter address', meterAddrOf(d) || '—'), kv('DevEUI', dev.devEui.toUpperCase()), kv('JoinEUI', dev.joinEui.toUpperCase()),
-    kv('Device name', dev.name), kv('Model', isHwDev(d) ? 'Honeywell · 869531 series' : isGenDev(d) ? devModel(d) : 'SH-L-EU868 ultrasonic'), e('div', {key: 'ds', style: {gridColumn: '1 / -1'}}, kv('Description', dev.description)),
+    kv('Device name', dev.name), kv('Model', isHwDev(d) ? 'Honeywell · 869531 series' : isGenDev(d) ? devModel(d) : 'SH-L-EU868 ultrasonic'),
+    ...(isHwDev(d) && hwVersions(d) ? (v => [kv('Firmware', (v.softwareVersion || '—') + ' · hw ' + (v.hardwareVersion || '—')), kv('Meter board', (v.meterBoardVersion || '—') + ' · sent ' + fmtDT(v.time).slice(0, 18))])(hwVersions(d)) : []), e('div', {key: 'ds', style: {gridColumn: '1 / -1'}}, kv('Description', dev.description)),
     kv('Application', dev.applicationName), kv('Device profile', p.name || '—'), kv('LoRaWAN', 'Class ' + dev.classEnabled + ' · ' + (p.supportsOtaa ? 'OTAA' : 'ABP') + ' · ' + (p.macVersion || '')),
     kv('Region', (p.regionConfigId || '').toUpperCase()), kv('Added to network', fmtDT(dev.createdAt)), kv('Last seen', fmtDT(dev.lastSeenAt)), kv('State', dev.isDisabled ? 'Disabled' : 'Enabled', {color: dev.isDisabled ? MPC.bad : MPC.okText}),
     (() => { const hw = isHwDev(d) && hwReports(d)[0], pct = hw && hw.object.valve ? hw.object.valve.openPercentage : null;
@@ -2420,7 +2424,7 @@ function renderLiveMeter(self, eui) {
   const upsTable = card('Recent uplinks', MP_IC.clock, e('span', {style: {fontSize: 10.5, color: MPC.mute}}, 'from the ChirpStack event log'), ups.length ? table(
     [th('Received'), th('Port'), th('FCnt', 'right'), th('Message'), th('RSSI', 'right'), th('SNR', 'right'), th('Channel', 'right'), th('Gateway'), th('Payload')],
     ups.map((u, k) => { const r = u.rx[0] || {}; return e('tr', {key: k}, td(fmtDT(u.time)), td('p' + u.fPort, {bold: true, color: MPC.blue}), td(String(u.fCnt), {align: 'right'}),
-      td(u.object && u.object.cycleType ? 'Daily report' : u.fPort === 0 ? 'MAC frame (no payload)' : (u.object && u.object.message_label) || '—'), td(r.rssi != null ? r.rssi + ' dBm' : '—', {align: 'right', color: r.rssi < -105 ? MPC.warnText : MPC.ink}), td(r.snr != null ? r.snr + ' dB' : '—', {align: 'right'}),
+      td(u.object && u.object.cycleType ? 'Daily report' : u.fPort === 0 ? 'MAC frame (no payload)' : u.object && (u.object.softwareVersion || u.object.hardwareVersion) ? 'Version info' : (u.object && u.object.message_label) || '—'), td(r.rssi != null ? r.rssi + ' dBm' : '—', {align: 'right', color: r.rssi < -105 ? MPC.warnText : MPC.ink}), td(r.snr != null ? r.snr + ' dB' : '—', {align: 'right'}),
       td(u.frequency ? (u.frequency / 1e6).toFixed(1) + ' MHz' : '—', {align: 'right', color: MPC.mute}), td(gwName(r.gatewayId)), td(u.dataHex.length > 26 ? u.dataHex.slice(0, 26).toUpperCase() + '…' : u.dataHex.toUpperCase(), {color: MPC.mute})); })) : empty(d.eventsError || 'No uplinks in the event log.'), {height: '100%', overflow: 'hidden'});
 
   // connectivity + map
@@ -2490,8 +2494,9 @@ function renderLiveMeter(self, eui) {
     const o = liveRep ? ho : null, stat = dev.deviceStatus || {};
     const valvePct = o && o.valve && typeof o.valve.openPercentage === 'number' ? o.valve.openPercentage : null;
     const nod = 'No report in last 26 h';
-    const hwTiles = e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(165px,1fr))', gap: 10, marginBottom: 10}}, [
-      ['Last report', MP_IC.clock, hr ? relTime(hr.time) : '—', hr ? 'Daily report · ' + fmtDT(hr.time).slice(0, 18) : 'No report yet', on ? MPC.ok : MPC.bad, on ? MPC.okText : MPC.bad],
+    const hwTiles = e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10, marginBottom: 10}}, [
+      ['Last uplink', GW_IC.rx, last ? relTime(last.time) : '—', last ? hwFrameLabel(last) + ' · fPort ' + last.fPort : 'No uplink yet', on ? MPC.ok : MPC.bad, on ? MPC.okText : MPC.bad],
+      ['Daily data report', MP_IC.clock, hr ? relTime(hr.time) : '—', hr ? 'Next expected ≈ ' + fmtDT(new Date(new Date(hr.time).getTime() + 864e5).toISOString()).slice(13, 18) : 'No report yet', liveRep ? MPC.ok : MPC.bad, liveRep ? null : MPC.bad],
       ['Signal', MP_IC.signal, rx0 ? rx0.rssi + ' dBm' : '—', rx0 ? 'SNR ' + rx0.snr + ' dB · ' + gwName(rx0.gatewayId) : '', MPC.blue, null, rx0 ? sigBars(rx0.rssi) : null],
       ['Meter reading', MP_IC.gauge, o ? fmtM3(o.currentReading) + ' m³' : '—', o ? N(Math.round(o.currentReading * 1000)) + ' L · meter time ' + String(o.timestamp).replace('_', ' ').slice(0, 16) : nod, MPC.teal],
       ['Valve', MP_IC.valve, valvePct == null ? '—' : valvePct + '% open', valvePct == null ? nod : valvePct >= 100 ? 'Fully open' : valvePct === 0 ? 'Closed' : 'Partly open', valvePct === 0 ? MPC.bad : MPC.ok, valvePct === 0 ? MPC.bad : null],
@@ -2539,7 +2544,7 @@ function renderLiveMeter(self, eui) {
           valvePct != null ? pill(valvePct === 0 ? 'Valve closed' : 'Valve open', valvePct === 0 ? MPC.bad : MPC.okText, valvePct === 0 ? MPC.badBg : MPC.okBg) : null),
         e('div', {style: {fontSize: 11.5, color: MPC.mute, marginTop: 4, display: 'flex', gap: 14, flexWrap: 'wrap'}},
           e('span', null, dev.name + ' · ' + dev.description), e('span', null, 'DevEUI ' + dev.devEui.toUpperCase()),
-          e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 5, color: on ? MPC.okText : MPC.mute, fontWeight: 600}}, ic(MP_IC.clock, 13), 'Last reading ' + fmtDT(dev.lastSeenAt) + ' · ' + relTime(dev.lastSeenAt)))),
+          e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 5, color: on ? MPC.okText : MPC.mute, fontWeight: 600}}, ic(MP_IC.clock, 13), 'Last uplink ' + fmtDT(dev.lastSeenAt) + ' · ' + relTime(dev.lastSeenAt)), hr ? e('span', null, 'Last daily report ' + fmtDT(hr.time) + ' · ' + relTime(hr.time)) : null)),
       e('a', {href: CS_CONSOLE + '/#/tenants/6c5d8987-2305-4194-b4ac-44b5501af209/applications/' + dev.applicationId + '/devices/' + dev.devEui, target: '_blank', rel: 'noopener', style: {height: 32, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', fontSize: 11.5, fontWeight: 600, color: MPC.ink2, textDecoration: 'none'}}, ic(GW_IC.external, 14), 'Open in ChirpStack'));
     return e('div', null, back, bar, L.status === 'error' ? errBox(L.error + ' Showing the last data received.') : null, hwHeader, notes, hwTiles,
       row([[dataCard, 1, 380], [alarmCard, 1, 320], [client, 1, 300]]),
