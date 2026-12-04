@@ -226,6 +226,9 @@ http.createServer(async (req, res) => {
     const bm = /^\/api\/devices\/([0-9a-fA-F]{16})\/battery$/.exec(u.pathname);
     if (bm) { if (!store.enabled()) return send(200, {enabled: false, reason: 'DATABASE_URL is not configured on the API service'});
       return send(200, await store.batteryHistory(bm[1].toLowerCase(), Math.min(90, Math.max(1, Number(u.searchParams.get('days')) || 30)))); }
+    const hm = /^\/api\/devices\/([0-9a-fA-F]{16})\/reports$/.exec(u.pathname);
+    if (hm) { if (!store.enabled()) return send(200, {enabled: false, reason: 'DATABASE_URL is not configured on the API service'});
+      return send(200, await store.hwReports(hm[1].toLowerCase(), Math.min(90, Math.max(1, Number(u.searchParams.get('days')) || 30)))); }
     const vm = /^\/api\/devices\/([0-9a-fA-F]{16})\/valve$/.exec(u.pathname);
     if (vm) { if (!store.enabled()) return send(200, {enabled: false, reason: 'DATABASE_URL is not configured on the API service'});
       return send(200, await store.valveHistory(vm[1].toLowerCase(), Math.min(90, Math.max(1, Number(u.searchParams.get('days')) || 30)))); }

@@ -2091,7 +2091,8 @@ function liveConsLoad(self, unit, force, eui) {
   const key = eui + ':' + unit, cur = (self.state.liveCons || {})[key];
   if (!force && cur && (cur.status === 'loading' || (cur.at && Date.now() - cur.at < 60000))) return;
   self.setState(x => ({liveCons: Object.assign({}, x.liveCons || {}, {[key]: Object.assign({}, cur || {}, {status: 'loading'})})}));
-  gwFetch(self, '/api/devices/' + eui + '/consumption?unit=' + unit + '&count=' + (unit === 'day' ? 30 : 72), 'cons:' + key, (err, j) =>
+  const LD = (self.state.liveDevs || {})[eui], hwc = LD && LD.data && isHwDev(LD.data);
+  gwFetch(self, '/api/devices/' + eui + '/consumption?unit=' + unit + '&count=' + (unit === 'day' ? 30 : hwc ? 720 : 72), 'cons:' + key, (err, j) =>
     self.setState(x => ({liveCons: Object.assign({}, x.liveCons || {}, {[key]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
 }
 
@@ -2109,6 +2110,14 @@ function liveValveLoad(self, force, eui) {
   self.setState(x => ({liveValve: Object.assign({}, x.liveValve || {}, {[eui]: Object.assign({}, cur || {}, {status: 'loading'})})}));
   gwFetch(self, '/api/devices/' + eui + '/valve?days=30', 'valve:' + eui, (err, j) =>
     self.setState(x => ({liveValve: Object.assign({}, x.liveValve || {}, {[eui]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
+}
+
+function liveRepLoad(self, force, eui) {
+  const cur = (self.state.liveReps || {})[eui];
+  if (!force && cur && (cur.status === 'loading' || (cur.at && Date.now() - cur.at < 60000))) return;
+  self.setState(x => ({liveReps: Object.assign({}, x.liveReps || {}, {[eui]: Object.assign({}, cur || {}, {status: 'loading'})})}));
+  gwFetch(self, '/api/devices/' + eui + '/reports?days=30', 'reps:' + eui, (err, j) =>
+    self.setState(x => ({liveReps: Object.assign({}, x.liveReps || {}, {[eui]: err ? {status: 'error', error: err, at: Date.now()} : {status: 'ok', data: j, at: Date.now()}})})));
 }
 
 // Live meters linked to a client site (the same link is in that client's site definition)
@@ -2174,7 +2183,7 @@ function renderLiveMeter(self, eui) {
     e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 600, color: L.status === 'error' ? MPC.bad : MPC.okText}}, e('span', {style: {width: 8, height: 8, borderRadius: '50%', background: L.status === 'error' ? MPC.bad : MPC.ok}}), L.status === 'error' ? 'Live data unavailable' : 'Live from ChirpStack'),
     e('span', {style: {fontSize: 11.5, color: MPC.mute}}, 'Device ' + eui.toUpperCase()), e('span', {style: {flex: 1}}),
     e('span', {style: {fontSize: 11.5, color: MPC.mute}}, L.status === 'loading' ? 'Refreshing…' : L.at ? 'Updated ' + new Date(L.at).toLocaleTimeString('en-GB') : ''),
-    e('div', {onClick: () => { liveLoad(self, true, eui); liveConsLoad(self, st.lvCons === 'day' ? 'day' : 'interval', true, eui); liveBattLoad(self, true, eui); liveValveLoad(self, true, eui); }, style: {height: 30, padding: '0 11px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', background: '#fff', cursor: 'pointer', fontSize: 11.5, fontWeight: 600, color: MPC.ink2}}, ic(GW_IC.refresh, 14), 'Refresh'));
+    e('div', {onClick: () => { liveLoad(self, true, eui); liveConsLoad(self, st.lvCons === 'day' ? 'day' : 'interval', true, eui); liveBattLoad(self, true, eui); liveValveLoad(self, true, eui); if (isHwDev(d)) liveRepLoad(self, true, eui); }, style: {height: 30, padding: '0 11px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', background: '#fff', cursor: 'pointer', fontSize: 11.5, fontWeight: 600, color: MPC.ink2}}, ic(GW_IC.refresh, 14), 'Refresh'));
   if (!d) return e('div', null, back, bar, L.status === 'error' ? errBox(L.error) : e('div', {style: {background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8}}, empty('Loading meter ' + eui.toUpperCase() + ' from ChirpStack…')));
 
   const dev = d.device, ups = liveUps(d), last = ups[0], rx0 = last && last.rx && last.rx[0], disp = meterDisplay(d);
@@ -2262,7 +2271,7 @@ function renderLiveMeter(self, eui) {
     e('div', {style: {display: 'flex', gap: 8, marginTop: 12}}, e('div', {style: {height: 32, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, background: MPC.blue, color: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer'}}, ic(MP_IC.user, 14), 'Assign client'))), {height: '100%'});
 
   // water consumption from stored readings
-  const cu = st.lvCons === 'day' ? 'day' : 'interval', CD = (st.liveCons || {})[eui + ':' + cu];
+  const hwC = isHwDev(d), cu = st.lvCons === 'day' && !hwC ? 'day' : 'interval', CD = (st.liveCons || {})[eui + ':' + cu];
   if (!CD) setTimeout(() => liveConsLoad(self, cu, false, eui), 0);
   const cdata = CD && CD.data;
   const tzOpt = {timeZone: (cdata && cdata.timeZone) || 'Africa/Gaborone', hour12: false};
@@ -2273,7 +2282,7 @@ function renderLiveMeter(self, eui) {
   if (!CD || (CD.status === 'loading' && !cdata)) consBody = empty('Loading consumption history…');
   else if (CD.status === 'error' && !cdata) consBody = errBox(CD.error);
   else if (!cdata.enabled) consBody = e('div', {style: {padding: '18px 8px', textAlign: 'center', color: MPC.mute, fontSize: 11.5}}, 'Reading history is not switched on yet: the API has no database connection (' + (cdata.reason || 'DATABASE_URL missing') + ').');
-  else if (cu === 'interval' && !(cdata.intervals || []).length) consBody = empty('No two meter readings in the last 72 hours yet. Usage appears once the meter sends its next reading.');
+  else if (cu === 'interval' && !(cdata.intervals || []).length) consBody = empty(hwC ? 'No two daily reports in the last 30 days yet. Usage appears after the meter\u2019s next daily report.' : 'No two meter readings in the last 72 hours yet. Usage appears once the meter sends its next reading.');
   else {
     let vals, labs, meta, stats, legend;
     if (cu === 'interval') {
@@ -2282,7 +2291,9 @@ function renderLiveMeter(self, eui) {
       labs = iv.map((x, k) => (k === 0 || dm(x.to) !== dm(iv[k - 1].to) ? dm(x.to) + ' ' : '') + hm(x.to));
       meta = iv.map(x => ({color: x.used_l > 0 && x.used_l === maxL ? MPC.teal : MPC.blue, title: dm(x.from) + ' ' + hm(x.from) + ' → ' + dm(x.to) + ' ' + hm(x.to) + ' (' + span(x.minutes) + ') · ' + N(x.used_l) + ' L · meter ' + fmtM3(x.reading_m3) + ' m³' + (/meter-/.test(x.source) ? ' · meter record' : '')}));
       const tot = vals.reduce((a, x) => a + x, 0), pk = iv.reduce((a, x) => x.used_l > (a ? a.used_l : -1) ? x : a, null), last = iv[iv.length - 1];
-      stats = [['Last 72 hours', N(tot) + ' L'], ['Highest 4 hours', pk && pk.used_l ? N(pk.used_l) + ' L · ' + hm(pk.from) + '–' + hm(pk.to) : '—'], ['Latest reading', fmtM3(last.reading_m3) + ' m³ · ' + dm(last.to) + ' ' + hm(last.to)], ['Readings stored', N(cdata.readings)]];
+      if (hwC) labs = iv.map(x => dm(x.to));
+      stats = hwC ? [['Last 30 days', N(tot) + ' L'], ['Average per report', N(Math.round(tot / iv.length)) + ' L'], ['Highest report', pk && pk.used_l ? N(pk.used_l) + ' L · ' + dm(pk.to) : '—']] : [['Last 72 hours', N(tot) + ' L'], ['Highest 4 hours', pk && pk.used_l ? N(pk.used_l) + ' L · ' + hm(pk.from) + '–' + hm(pk.to) : '—']];
+      stats = stats.concat([ ['Latest reading', fmtM3(last.reading_m3) + ' m³ · ' + dm(last.to) + ' ' + hm(last.to)], ['Readings stored', N(cdata.readings)]]);
       legend = [[MPC.blue, 'Litres used since the previous reading'], [MPC.teal, 'Highest']];
     } else {
       const bk = cdata.buckets, known = bk.filter(x => x.used_l != null), maxL = Math.max(0, ...known.map(x => x.used_l));
@@ -2297,14 +2308,14 @@ function renderLiveMeter(self, eui) {
     }
     consBody = e('div', null,
       e('div', {style: {display: 'flex', gap: 22, marginBottom: 12, flexWrap: 'wrap'}}, stats.map(x => e('div', {key: x[0]}, e('div', {style: {fontSize: 10, color: MPC.faint}}, x[0]), e('div', {style: {fontSize: 13.5, fontWeight: 600, marginTop: 2}}, x[1])))),
-      cu === 'day' ? bars(vals, labs, 5, 'L', false, null, meta) : consLine(cdata.intervals, hm, dm),
+      cu === 'day' || hwC ? bars(vals, labs, hwC ? Math.max(1, Math.ceil(vals.length / 10)) : 5, 'L', false, null, meta) : consLine(cdata.intervals, hm, dm),
       e('div', {style: {display: 'flex', gap: 14, marginTop: 10, fontSize: 10.5, color: MPC.mute, flexWrap: 'wrap'}},
         legend.map(l => e('span', {key: l[1], style: {display: 'inline-flex', alignItems: 'center', gap: 5}}, e('span', {style: {width: 9, height: 9, borderRadius: 2, background: l[0], border: l[0] === '#fff' ? '1px dashed #C9CED6' : 'none', boxSizing: 'border-box'}}), l[1]))),
       e('div', {style: {marginTop: 8, fontSize: 10.5, color: MPC.mute, lineHeight: 1.5}}, 'Only actual meter readings are used, nothing is averaged or estimated. ' + (cu === 'interval'
-        ? 'Each point is the rise in the meter’s total since its previous reading, plotted at the time of the reading; the meter reports about every ' + (isHwDev(d) ? '24' : '4') + ' hours. Hover a point for its exact start, end and litres. A break in the line means the meter missed a report.'
+        ? (hwC ? 'Each bar is the rise in the meter\u2019s total between two daily reports (about 24 hours, report to report), dated by the later report. Hover a bar for its exact start, end and litres.' : 'Each point is the rise in the meter’s total since its previous reading, plotted at the time of the reading; the meter reports about every 4 hours. Hover a point for its exact start, end and litres. A break in the line means the meter missed a report.')
         : 'A day’s usage is the meter reading at the next midnight minus the reading at that day’s midnight (a reading within 90 minutes of midnight counts). Days without readings near both midnights show only the part that was measured.') + ' Readings stored since ' + fmtDT(cdata.since) + '. Times are ' + cdata.timeZone.replace('_', ' ') + ' local time.'));
   }
-  const consCard = card('Water consumption', MP_IC.drop, e('div', {style: {display: 'flex', border: '1px solid ' + MPC.line, borderRadius: 6, overflow: 'hidden'}}, [['interval', 'Every 4 hours'], ['day', 'Daily']].map(o => e('div', {key: o[0], onClick: () => { self.setState({lvCons: o[0]}); liveConsLoad(self, o[0], false, eui); }, style: {padding: '4px 11px', fontSize: 11, fontWeight: cu === o[0] ? 600 : 500, cursor: 'pointer', background: cu === o[0] ? MPC.blue : '#fff', color: cu === o[0] ? '#fff' : MPC.mute}}, o[1]))), consBody, {height: '100%'});
+  const consCard = card('Water consumption', MP_IC.drop, hwC ? e('span', {style: {fontSize: 10.5, color: MPC.mute}}, 'per daily report · 30 days') : e('div', {style: {display: 'flex', border: '1px solid ' + MPC.line, borderRadius: 6, overflow: 'hidden'}}, [['interval', 'Every 4 hours'], ['day', 'Daily']].map(o => e('div', {key: o[0], onClick: () => { self.setState({lvCons: o[0]}); liveConsLoad(self, o[0], false, eui); }, style: {padding: '4px 11px', fontSize: 11, fontWeight: cu === o[0] ? 600 : 500, cursor: 'pointer', background: cu === o[0] ? MPC.blue : '#fff', color: cu === o[0] ? '#fff' : MPC.mute}}, o[1]))), consBody, {height: '100%'});
 
   // battery status & history
   const BH = (st.liveBatt || {})[eui];
@@ -2335,7 +2346,7 @@ function renderLiveMeter(self, eui) {
         e('div', {style: {textAlign: 'right'}}, e('div', {style: {fontSize: 10, color: MPC.faint}}, 'Estimated life'), e('div', {style: {fontSize: 13, fontWeight: 600}}, life))),
       dVals.length > 1 ? line(dVals, dLabs, {min: 0, max: 100, grid: [35, 70, 100], unit: '%', color: bTone === MPC.ok ? MPC.ok : MPC.warn, fill: bTone === MPC.ok ? '#EEF7F1' : '#FBF4E6', every: Math.max(1, Math.ceil(dVals.length / 6)), dots: true, w: 340, h: 150, band: [0, 35], bandFill: '#FDF6F5'})
         : empty('History builds up from the next reports (one point per day).'),
-      e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 4}}, 'Daily average, last ' + BH.data.days + ' days, from the ' + (bKey === 'pB' ? 'P-B battery voltage' : 'meter supply voltage') + ' (last ' + fmtDT(bSer[bSer.length - 1].t) + '). Percentage estimated from voltage. Replace below 35%.')), {height: '100%'});
+      e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 4}}, 'Daily average, last ' + BH.data.days + ' days, from the ' + (isHwDev(d) ? (bKey === 'pB' ? 'meter board voltage' : 'comms board voltage') : bKey === 'pB' ? 'P-B battery voltage' : 'meter supply voltage') + ' (last ' + fmtDT(bSer[bSer.length - 1].t) + '). Percentage estimated from voltage. Replace below 35%.')), {height: '100%'});
 
   // valve history (30 days, from stored frames)
   const VH = (st.liveValve || {})[eui];
@@ -2348,7 +2359,7 @@ function renderLiveMeter(self, eui) {
   const durTxt = ms => { const h = Math.round(ms / 36e5); return h < 48 ? h + ' h' : Math.round(h / 24) + ' days'; };
   const vShort = iso => { const t = fmtDT(iso); return t.slice(0, 6) + ' ' + t.slice(13, 18); };
   const vCur = vEv[vEv.length - 1], vTone = st2 => st2 === 'open' ? MPC.ok : MPC.bad;
-  const vReason = x => x.state === 'closed' ? (x.credit != null && x.credit < 0 ? 'Overdraft used up · credit ' + fmtM3(x.credit) + ' m³' : x.credit === 0 ? 'Credit used up' : 'Closed by the meter') : (x.credit != null ? 'Credit ' + fmtM3(x.credit) + ' m³' : 'Supply restored');
+  const vReason = x => x.pct != null ? 'Valve ' + x.pct + '% open' + (x.reading != null ? ' · reading ' + fmtM3(x.reading) + ' m³' : '') : x.state === 'closed' ? (x.credit != null && x.credit < 0 ? 'Overdraft used up · credit ' + fmtM3(x.credit) + ' m³' : x.credit === 0 ? 'Credit used up' : 'Closed by the meter') : (x.credit != null ? 'Credit ' + fmtM3(x.credit) + ' m³' : 'Supply restored');
   const valveCard = card('Valve history', MP_IC.valve, vCur ? pill('Valve ' + vCur.state, vCur.state === 'open' ? MPC.okText : MPC.bad, vCur.state === 'open' ? MPC.okBg : MPC.badBg) : null,
     !VH || (VH.status === 'loading' && !VH.data) ? empty('Loading valve history…') : VH.status === 'error' && !VH.data ? errBox(VH.error) : VH.data && !VH.data.enabled ? empty('Valve history needs the API database.') : !vpts.length ? empty('No valve state in the last ' + VH.data.days + ' days.') :
     e('div', null,
@@ -2369,7 +2380,7 @@ function renderLiveMeter(self, eui) {
         e('span', {style: {fontWeight: 600, width: 120, flex: 'none', color: x.state === 'open' ? MPC.okText : MPC.bad}}, x.first ? (x.state === 'open' ? 'Open' : 'Closed') + ' (first record)' : x.state === 'open' ? 'Valve opened' : 'Valve closed'),
         e('span', {style: {flex: 1, minWidth: 0, color: MPC.ink2}}, vReason(x)),
         e('span', {style: {color: MPC.mute, whiteSpace: 'nowrap', textAlign: 'right'}}, x.first ? fmtDT(x.t).slice(0, 18) : 'Between ' + vShort(x.prevAt) + ' and ' + vShort(x.t))))),
-      e('div', {style: {marginTop: 8, fontSize: 10.5, color: MPC.mute, lineHeight: 1.5}}, 'From ' + vpts.length + ' stored reports over the last ' + VH.data.days + ' days. The meter reports its valve only in its data reports (motor status 1 = open, 2 = closed), about every 4 hours, so each change happened between the two reports shown.'))
+      e('div', {style: {marginTop: 8, fontSize: 10.5, color: MPC.mute, lineHeight: 1.5}}, 'From ' + vpts.length + ' stored reports over the last ' + VH.data.days + ' days. ' + (hwC ? 'The meter reports its valve opening (%) once a day in its daily report, so each change happened between the two reports shown.' : 'The meter reports its valve only in its data reports (motor status 1 = open, 2 = closed), about every 4 hours, so each change happened between the two reports shown.')))
   , {height: '100%'});
 
   // meter display parameters
@@ -2535,6 +2546,33 @@ function renderLiveMeter(self, eui) {
     const readCard = card('Daily readings', MP_IC.clock, e('span', {style: {fontSize: 10.5, color: MPC.mute}}, 'meter time, from the daily reports'), days.length ? table([th('Meter time'), th('Reading', 'right'), th('Used that day', 'right'), th('Water temp.', 'right'), th('Source')],
       days.slice().reverse().map(x => e('tr', {key: x.t}, td(String(x.t).replace('_', ' ')), td(fmtM3(x.v) + ' m³', {align: 'right', bold: true}), td(x.use == null ? '—' : N(x.use) + ' L', {align: 'right', color: MPC.teal}),
         td(x.temp != null ? x.temp + ' °C' : '—', {align: 'right', color: MPC.mute}), td(x.src === 'report' ? 'Daily report' : 'History in report', {color: MPC.mute})))) : empty('No daily reports yet.'), {height: '100%', overflow: 'hidden'});
+    // 30-day history of the daily reports (stored by the API)
+    const RH = (st.liveReps || {})[eui];
+    if (!RH) setTimeout(() => liveRepLoad(self, false, eui), 0);
+    const rr = RH && RH.data && RH.data.reports || [];
+    rr.forEach((x, k) => { x.used = k && x.reading != null && rr[k - 1].reading != null ? Math.max(0, Math.round((x.reading - rr[k - 1].reading) * 1000)) : null; });
+    const tSer = rr.filter(x => x.temp != null), tMin = tSer.length ? Math.floor(Math.min(...tSer.map(x => x.temp)) - 1) : 0, tMax = tSer.length ? Math.ceil(Math.max(...tSer.map(x => x.temp)) + 1) : 40;
+    const nEmpty = rr.filter(x => x.emptyPipe).length, nLow = rr.filter(x => x.lowPressure).length, nRev = rr.filter(x => (x.reverse || 0) > 0).length;
+    const dLab = t => { const z = fmtDT(t); return z.slice(0, 6); };
+    const histCard = card('Daily report history', MP_IC.clock, e('span', {style: {fontSize: 10.5, color: MPC.mute}}, RH && RH.data && RH.data.enabled ? rr.length + ' reports · ' + RH.data.days + ' days' : ''),
+      !RH || (RH.status === 'loading' && !RH.data) ? empty('Loading report history…') : RH.status === 'error' && !RH.data ? errBox(RH.error) : RH.data && !RH.data.enabled ? empty('Report history needs the API database.') : !rr.length ? empty('No daily reports stored in the last 30 days.') :
+      e('div', null,
+        e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: '10px 12px', marginBottom: 12}},
+          kv('Reports received', rr.length + ' of ' + Math.max(rr.length, Math.round((Date.now() - new Date(rr[0].t).getTime()) / 864e5) + 1) + ' days'),
+          kv('Water temperature', tSer.length ? Math.min(...tSer.map(x => x.temp)).toFixed(1) + '–' + Math.max(...tSer.map(x => x.temp)).toFixed(1) + ' °C' : '—'),
+          kv('Empty pipe', nEmpty ? nEmpty + ' of ' + rr.length + ' reports' : 'Never', {color: nEmpty ? MPC.warnText : MPC.okText}),
+          kv('Low pressure', nLow ? nLow + ' of ' + rr.length + ' reports' : 'Never', {color: nLow ? MPC.warnText : MPC.okText}),
+          kv('Reverse flow', nRev ? nRev + ' reports' : 'None', {color: nRev ? MPC.warnText : MPC.okText})),
+        tSer.length > 1 ? e('div', null, e('div', {style: {fontSize: 11, fontWeight: 600, color: MPC.mute, marginBottom: 4}}, 'Water temperature at each report (°C)'),
+          line(tSer.map(x => x.temp), tSer.map(x => dLab(x.t)), {min: tMin, max: tMax, grid: [tMin, Math.round((tMin + tMax) / 2), tMax], unit: ' °C', color: MPC.teal, fill: '#EEF5F5', every: Math.max(1, Math.ceil(tSer.length / 8)), dots: true, w: 1100, h: 190})) : null,
+        e('div', {style: {fontSize: 11, fontWeight: 600, color: MPC.mute, margin: '12px 0 6px'}}, 'Reports (newest first)'),
+        e('div', {style: {maxHeight: 330, overflow: 'auto', padding: '12px 14px'}}, table([th('Received'), th('Reading', 'right'), th('Used', 'right'), th('Temp.', 'right'), th('Pressure', 'right'), th('Valve', 'right'), th('Flags'), th('Battery', 'right'), th('RSSI', 'right')],
+          rr.slice().reverse().map(x => e('tr', {key: x.t}, td(fmtDT(x.t).slice(0, 18)), td(x.reading != null ? fmtM3(x.reading) + ' m³' : '—', {align: 'right', bold: true}), td(x.used == null ? '—' : N(x.used) + ' L', {align: 'right', color: MPC.teal}),
+            td(x.temp != null ? x.temp.toFixed(1) + ' °C' : '—', {align: 'right'}), td(x.pressure != null ? String(x.pressure) : '—', {align: 'right', color: MPC.mute}),
+            td(x.valve != null ? x.valve + '%' : '—', {align: 'right', color: x.valve === 0 ? MPC.bad : MPC.okText}),
+            td([x.emptyPipe ? 'Empty pipe' : null, x.lowPressure ? 'Low pressure' : null, (x.reverse || 0) > 0 ? 'Reverse' : null].filter(Boolean).join(', ') || 'None', {color: x.emptyPipe || x.lowPressure ? MPC.warnText : MPC.mute}),
+            td(x.commsV != null ? x.commsV.toFixed(2) + ' / ' + (x.meterV != null ? x.meterV.toFixed(2) : '—') + ' V' : '—', {align: 'right', color: MPC.mute}), td(x.rssi != null ? x.rssi + ' dBm' : '—', {align: 'right', color: MPC.mute}))))),
+        e('div', {style: {marginTop: 8, fontSize: 10.5, color: MPC.mute, lineHeight: 1.5}}, 'Every daily report (fPort 10) the MDMS has stored. Used = rise in the reading since the previous report. Battery shows the comms board / meter board voltages.')), {height: '100%'});
     const notes = o && o.emptyPipe ? banner('#6B4200', '#FBF6EC', '#EFDDB8', CP_IC.alert, 'Empty pipe.', 'The meter reports no water in its body and a reading of ' + fmtM3(o.currentReading) + ' m³, so it is probably not connected to the supply yet (or the supply is off).') : null;
     const hwHeader = e('div', {style: {background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8, padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 10}},
       e('div', {style: {width: 46, height: 46, borderRadius: 9, background: MPC.blueSoft, color: MPC.blue, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none'}}, ic(MP_IC.gauge, 24)),
@@ -2548,7 +2586,10 @@ function renderLiveMeter(self, eui) {
       e('a', {href: CS_CONSOLE + '/#/tenants/6c5d8987-2305-4194-b4ac-44b5501af209/applications/' + dev.applicationId + '/devices/' + dev.devEui, target: '_blank', rel: 'noopener', style: {height: 32, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', fontSize: 11.5, fontWeight: 600, color: MPC.ink2, textDecoration: 'none'}}, ic(GW_IC.external, 14), 'Open in ChirpStack'));
     return e('div', null, back, bar, L.status === 'error' ? errBox(L.error + ' Showing the last data received.') : null, hwHeader, notes, hwTiles,
       row([[dataCard, 1, 380], [alarmCard, 1, 320], [client, 1, 300]]),
-      row([[readCard, 1, 520], [info, 1, 340]]),
+      row([[consCard, 2, 520], [battCard, 1, 300]]),
+      row([[histCard, 1, 640]]),
+      row([[valveCard, 2, 520], [info, 1, 340]]),
+      row([[readCard, 1, 520], [traffic, 1, 400]]),
       row([[upsTable, 1, 640]]),
       row([[conn, 1, 380], [chans, 1, 320]]));
   }

@@ -210,9 +210,11 @@ async function statusFramesSince(devEui, sinceIso) {
 // (voltage) in C7 reports and C2 status frames, plus the low-voltage alarm bit of the status word.
 async function batteryHistory(devEui, days) {
   const p = await db(); if (!p) return {enabled: false};
-  const rows = (await p.query(`SELECT received_at, function_code, (object->>'voltageRtu')::float AS p_b, (object->>'voltage')::float AS supply, object->>'voltageStatus' AS low
+  // SH: voltageRtu (P-B battery) and voltage (supply). Honeywell: meterBoardVoltage and communicationBoardVoltage.
+  const rows = (await p.query(`SELECT received_at, function_code, coalesce(object->>'voltageRtu', object->>'meterBoardVoltage')::float AS p_b,
+      coalesce(object->>'voltage', object->>'communicationBoardVoltage')::float AS supply, object->>'voltageStatus' AS low
     FROM meter_uplinks WHERE dev_eui = $1 AND received_at > now() - ($2 || ' days')::interval AND coalesce(object->>'crc_ok', 'true') <> 'false'
-      AND (object ? 'voltageRtu' OR object ? 'voltage') ORDER BY received_at`, [devEui, String(days)])).rows;
+      AND (object ? 'voltageRtu' OR object ? 'voltage' OR object ? 'meterBoardVoltage' OR object ? 'communicationBoardVoltage') ORDER BY received_at`, [devEui, String(days)])).rows;
   return {enabled: true, days, points: rows.map(r => ({t: r.received_at.toISOString(), frame: r.function_code, pB: r.p_b, supply: r.supply, lowAlarm: r.low === '1' || r.low === 'true'}))};
 }
 
@@ -243,11 +245,16 @@ async function valveHistory(devEui, days) {
   const p = await db(); if (!p) return {enabled: false};
   const rows = (await p.query(`SELECT received_at, function_code, payload_hex, object FROM meter_uplinks
     WHERE dev_eui = $1 AND received_at > now() - ($2 || ' days')::interval AND function_code IN ('0xC2', '0xC7')
-      AND coalesce(object->>'crc_ok', 'true') <> 'false' ORDER BY received_at`, [devEui, String(days)])).rows;
+      AND coalesce(object->>'crc_ok', 'true') <> 'false'
+    UNION ALL SELECT received_at, 'hw' AS function_code, payload_hex, object FROM meter_uplinks
+    WHERE dev_eui = $1 AND received_at > now() - ($2 || ' days')::interval AND object ? 'cycleType' AND object->'valve' ? 'openPercentage'
+    ORDER BY received_at`, [devEui, String(days)])).rows;
   const points = [];
   for (const r of rows) {
     const o = r.object || {}, m = Number(o.motorStatus), b = o.valveAlarm != null ? String(o.valveAlarm) : null;
     let state = null, src = null;
+    if (r.function_code === 'hw') { const pct = Number(o.valve.openPercentage);
+      points.push({t: r.received_at.toISOString(), state: pct > 0 ? 'open' : 'closed', pct, src: 'daily report', frame: 'fPort 10', credit: null, reading: num(o.currentReading)}); continue; }
     if (r.function_code === '0xC2') { const h = (o.payload_hex || '').toLowerCase(); state = h.length >= 16 ? VALVE_C2[h.slice(14, 16)] || null : null; if (!state && (o.valveState === 'open' || o.valveState === 'closed')) state = o.valveState; src = 'status frame'; }
     else if (o.valveState === 'open' || o.valveState === 'closed') { state = o.valveState; src = 'valve field'; }
     else if (m === 1 || m === 2) { state = m === 1 ? 'open' : 'closed'; src = 'motor status'; }
@@ -257,6 +264,17 @@ async function valveHistory(devEui, days) {
     points.push({t: r.received_at.toISOString(), state, src, frame: r.function_code, credit, reading: o.totalFlow != null ? o.totalFlow : null});
   }
   return {enabled: true, days, points};
+}
+
+// Honeywell daily reports (fPort 10, cycleType) of the last N days, oldest first, with the fields worth trending.
+async function hwReports(devEui, days) {
+  const p = await db(); if (!p) return {enabled: false};
+  const rows = (await p.query(`SELECT received_at, f_cnt, rssi, snr, object FROM meter_uplinks WHERE dev_eui = $1 AND received_at > now() - ($2 || ' days')::interval
+    AND object ? 'cycleType' ORDER BY received_at`, [devEui, String(days)])).rows;
+  return {enabled: true, days, reports: rows.map(r => { const o = r.object || {};
+    return {t: r.received_at.toISOString(), fCnt: Number(r.f_cnt), rssi: r.rssi == null ? null : Number(r.rssi), snr: r.snr == null ? null : Number(r.snr), meterTime: o.timestamp || null, reading: num(o.currentReading), reverse: num(o.reverseFlow),
+      temp: num(o.waterTemperature), pressure: num(o.waterPressure), valve: o.valve ? num(o.valve.openPercentage) : null, emptyPipe: !!o.emptyPipe, lowPressure: !!o.lowPressure,
+      balance: num(o.remainingBalance), commsV: num(o.communicationBoardVoltage), meterV: num(o.meterBoardVoltage)}; })};
 }
 
 // Recent raw frames of a device, newest first (diagnostics).
@@ -273,4 +291,4 @@ function valveSummary(ev) {
     (o.totalPurchase != null ? ' credit=' + Math.round((o.totalPurchase - (o.totalConsumption || 0)) * 1000) / 1000 : '') + ' hex=' + (ev.dataHex || '');
 }
 
-module.exports = {valveHistory, recentFrames, valveSummary, enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
+module.exports = {hwReports, valveHistory, recentFrames, valveSummary, enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
