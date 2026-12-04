@@ -1,0 +1,14 @@
+# Leeroy MDMS on the Hostinger VPS: dashboard (static files) and API on one domain, HTTPS by Caddy.
+{$SITE_DOMAIN:leeroysystems.cloud}, www.{$SITE_DOMAIN:leeroysystems.cloud} {
+	encode gzip
+	handle /api/* {
+		reverse_proxy api:10000
+	}
+	handle /healthz {
+		reverse_proxy api:10000
+	}
+	handle {
+		root * /srv/site
+		file_server
+	}
+}

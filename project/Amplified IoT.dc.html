@@ -1771,7 +1771,7 @@ function renderCustomerPortal(self) {
 }
 
 // ---------- Gateways: live from ChirpStack via the MDMS API ----------
-const MDMS_API = (() => { try { const q = new URLSearchParams(location.search).get('api'); if (q) return q.replace(/\/$/, ''); } catch (x) {} return 'https://mdms-api.onrender.com'; })();
+const MDMS_API = (() => { try { const q = new URLSearchParams(location.search).get('api'); if (q) return q.replace(/\/$/, ''); } catch (x) {} if (/(^|\.)leeroysystems\.cloud$/.test(location.hostname)) return location.origin; return 'https://mdms-api.onrender.com'; })();
 const CS_CONSOLE = 'https://teemane.leeroysystems.co.bw';
 const GW_IC = {
   refresh: 'M19.5 8.5A8 8 0 1 0 20 13M20 4v4.5h-4.5',

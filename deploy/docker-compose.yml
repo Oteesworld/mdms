@@ -1,0 +1,73 @@
+# Leeroy MDMS on a single VPS (Hostinger Docker Manager or `docker compose up -d`).
+#   web : Caddy, HTTPS for SITE_DOMAIN, serves project/ and proxies /api to the API
+#   api : Node API (server/), code pulled from GitHub at every start
+#   db  : PostgreSQL 16, data in the pgdata volume (not exposed outside the VPS)
+# Restarting the project pulls the latest code of GIT_BRANCH.
+# Environment: DB_PASSWORD, CHIRPSTACK_TOKEN, INGEST_SECRET, SITE_DOMAIN, GIT_BRANCH, optional MIGRATE_FROM.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mdms
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: mdms
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mdms -d mdms"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    image: node:22-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://mdms:${DB_PASSWORD}@db:5432/mdms
+      PORT: "10000"
+      CHIRPSTACK_URL: ${CHIRPSTACK_URL:-https://teemane.leeroysystems.co.bw}
+      CHIRPSTACK_TOKEN: ${CHIRPSTACK_TOKEN}
+      INGEST_SECRET: ${INGEST_SECRET}
+      ALLOWED_ORIGINS: https://${SITE_DOMAIN:-leeroysystems.cloud},https://www.${SITE_DOMAIN:-leeroysystems.cloud}
+      MIGRATE_FROM: ${MIGRATE_FROM:-}
+      METER_TIMEZONE: Africa/Gaborone
+    command:
+      - sh
+      - -c
+      - >-
+        apk add --no-cache git >/dev/null &&
+        rm -rf /app && git clone --depth 1 -b "${GIT_BRANCH:-main}" https://github.com/Oteesworld/mdms.git /app &&
+        cd /app/server && npm install --omit=dev --no-audit --no-fund &&
+        exec node server.js
+
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-leeroysystems.cloud}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    command:
+      - sh
+      - -c
+      - >-
+        apk add --no-cache git >/dev/null &&
+        rm -rf /tmp/repo /srv/site && git clone --depth 1 -b "${GIT_BRANCH:-main}" https://github.com/Oteesworld/mdms.git /tmp/repo &&
+        cp -r /tmp/repo/project /srv/site && cp /tmp/repo/deploy/Caddyfile /etc/caddy/Caddyfile &&
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

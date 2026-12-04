@@ -214,6 +214,9 @@ http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     if (req.method === 'POST' && u.pathname === '/api/chirpstack/uplink') return send(...await ingest(req, u));
     if (req.method !== 'GET') return send(405, {error: 'Method not allowed'});
+    if (u.pathname === '/api/export/uplinks') {
+      if (!INGEST_SECRET || req.headers.authorization !== 'Bearer ' + INGEST_SECRET) return send(401, {error: 'unauthorized'});
+      return send(200, await store.exportUplinks(Number(u.searchParams.get('after')) || 0, Math.min(2000, Number(u.searchParams.get('limit')) || 1000))); }
     if (u.pathname === '/healthz') return send(200, {ok: true});
     if (u.pathname === '/api/gateways') return send(200, Object.assign({fetchedAt: new Date().toISOString(), source: CS_URL}, await cached('list', 15000, listGateways)));
     const m = /^\/api\/gateways\/([0-9a-fA-F]{16})$/.exec(u.pathname);
@@ -247,6 +250,7 @@ http.createServer(async (req, res) => {
         ' hex=' + (r.payload_hex || '') + ' object=' + JSON.stringify(r.object || {}).slice(0, 1500))))
       .then(() => store.recentFrames('004a7701240c2033', 12)).then(rows => rows.forEach(r => console.log('recent frame 004a7701240c2033 ' + r.received_at.toISOString() + ' fCnt ' + r.f_cnt + ' fPort ' + r.f_port +
         store.valveSummary({fPort: r.f_port, dataHex: r.payload_hex || '', object: {}})))).catch(e => console.error('database error: ' + e.message));
+    if (process.env.MIGRATE_FROM) migrate(process.env.MIGRATE_FROM.replace(/\/$/, ''));
     setTimeout(pollEvents, 5000);
     setInterval(pollEvents, POLL_MINUTES * 60e3);
     // Free Render web services sleep after 15 minutes without inbound traffic, which would stop the
@@ -254,6 +258,25 @@ http.createServer(async (req, res) => {
     if (process.env.RENDER_EXTERNAL_URL && process.env.KEEP_AWAKE !== 'off') setInterval(() => fetch(process.env.RENDER_EXTERNAL_URL + '/healthz').catch(() => {}), 10 * 60e3);
   }
 });
+
+// Copy the stored history of another MDMS API (e.g. the old Render service) into this database.
+// Runs at start-up while MIGRATE_FROM is set; rows already present are skipped, so it is safe to repeat.
+async function migrate(from) {
+  let after = 0, seen = 0, added = 0;
+  try {
+    await store.db();
+    for (;;) {
+      const r = await fetch(from + '/api/export/uplinks?after=' + after + '&limit=1000', {headers: {authorization: 'Bearer ' + INGEST_SECRET}, signal: AbortSignal.timeout(60000)});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(); if (!j.enabled) throw new Error('source has no database');
+      for (const row of j.rows) { if (await store.importUplink(row)) added++; }
+      seen += j.rows.length;
+      if (j.rows.length < 1000) break;
+      after = j.rows[j.rows.length - 1].id;
+    }
+    console.log('migration from ' + from + ': ' + seen + ' uplinks read, ' + added + ' new');
+  } catch (e) { console.error('migration from ' + from + ' failed after ' + seen + ' rows: ' + e.message); }
+}
 
 // Copy new uplinks of tracked meters from ChirpStack's event log into the database.
 async function pollEvents() {

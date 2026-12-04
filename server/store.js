@@ -277,6 +277,19 @@ async function hwReports(devEui, days) {
       balance: num(o.remainingBalance), commsV: num(o.communicationBoardVoltage), meterV: num(o.meterBoardVoltage)}; })};
 }
 
+// Migration: page through stored uplinks by id (export) so another MDMS instance can copy the history.
+async function exportUplinks(afterId, limit) {
+  const p = await db(); if (!p) return {enabled: false};
+  const rows = (await p.query(`SELECT id, dev_eui, dedup_id, received_at, f_port, f_cnt, payload_hex, object, rssi, snr, gateway_id, source
+    FROM meter_uplinks WHERE id > $1 ORDER BY id LIMIT $2`, [afterId, limit])).rows;
+  return {enabled: true, rows: rows.map(r => Object.assign(r, {id: Number(r.id), f_cnt: r.f_cnt == null ? null : Number(r.f_cnt), snr: r.snr == null ? null : Number(r.snr)}))};
+}
+// Import one exported row; readings are rebuilt by storeUplink. Duplicates are ignored.
+function importUplink(r) {
+  return storeUplink({devEui: r.dev_eui, id: r.dedup_id, time: r.received_at, fPort: r.f_port, fCnt: r.f_cnt, dataHex: r.payload_hex || '',
+    object: (r.object && r.object.csObject) || r.object || null, rx: [{gatewayId: r.gateway_id, rssi: r.rssi, snr: r.snr}]}, r.source || 'migrated');
+}
+
 // Recent raw frames of a device, newest first (diagnostics).
 async function recentFrames(devEui, n) {
   const p = await db(); if (!p) return [];
@@ -291,4 +304,4 @@ function valveSummary(ev) {
     (o.totalPurchase != null ? ' credit=' + Math.round((o.totalPurchase - (o.totalConsumption || 0)) * 1000) / 1000 : '') + ' hex=' + (ev.dataHex || '');
 }
 
-module.exports = {hwReports, valveHistory, recentFrames, valveSummary, enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
+module.exports = {exportUplinks, importUplink, hwReports, valveHistory, recentFrames, valveSummary, enabled: () => !!DATABASE_URL, db, storeUplink, normalize, renormalize, batteryHistory, consumption, readingOf, latestDataReport, lastKnownValues, statusFramesSince};
