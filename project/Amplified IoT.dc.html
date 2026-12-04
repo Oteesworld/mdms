@@ -2154,7 +2154,7 @@ function consLine(iv, hm, dm, o) {
   const grid = [0, top / 2, top];
   // x ticks at local 00/04/08/12/16/20 h
   const ticks = []; const step = (daily ? 24 : 4) * 3600e3; const off = 2 * 3600e3; /* Africa/Gaborone, UTC+2, no DST */ for (let t = Math.ceil((t0 + off) / step) * step - off; t <= t1; t += step) ticks.push(t);
-  const every = Math.max(1, Math.ceil(ticks.length / (daily ? 15 : 9)));
+  const every = Math.max(1, Math.ceil(ticks.length / 9));
   return e('svg', {viewBox: '0 0 ' + W + ' ' + H, style: {width: '100%', height: 'auto', display: 'block'}},
     grid.map(g => e('g', {key: 'g' + g}, e('line', {x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: MPC.line2, strokeDasharray: g ? '3 3' : null}),
       e('text', {x: L - 5, y: y(g) + 3, textAnchor: 'end', style: {font: '500 9px ' + MONO, fill: MPC.faint}}, N(g) + (g === top ? ' L' : '')))),
@@ -2309,7 +2309,7 @@ function renderLiveMeter(self, eui) {
     }
     consBody = e('div', null,
       e('div', {style: {display: 'flex', gap: 22, marginBottom: 12, flexWrap: 'wrap'}}, stats.map(x => e('div', {key: x[0]}, e('div', {style: {fontSize: 10, color: MPC.faint}}, x[0]), e('div', {style: {fontSize: 13.5, fontWeight: 600, marginTop: 2}}, x[1])))),
-      cu === 'day' ? bars(vals, labs, 5, 'L', false, null, meta) : consLine(cdata.intervals, hm, dm, hwC ? {daily: true, w: 1150, h: 230} : {}),
+      cu === 'day' ? bars(vals, labs, 5, 'L', false, null, meta) : consLine(cdata.intervals, hm, dm, hwC ? {daily: true} : {}),
       e('div', {style: {display: 'flex', gap: 14, marginTop: 10, fontSize: 10.5, color: MPC.mute, flexWrap: 'wrap'}},
         legend.map(l => e('span', {key: l[1], style: {display: 'inline-flex', alignItems: 'center', gap: 5}}, e('span', {style: {width: 9, height: 9, borderRadius: 2, background: l[0], border: l[0] === '#fff' ? '1px dashed #C9CED6' : 'none', boxSizing: 'border-box'}}), l[1]))),
       e('div', {style: {marginTop: 8, fontSize: 10.5, color: MPC.mute, lineHeight: 1.5}}, 'Only actual meter readings are used, nothing is averaged or estimated. ' + (cu === 'interval'
@@ -2559,11 +2559,11 @@ function renderLiveMeter(self, eui) {
           e('span', {style: {display: 'inline-flex', alignItems: 'center', gap: 5, color: on ? MPC.okText : MPC.mute, fontWeight: 600}}, ic(MP_IC.clock, 13), 'Last uplink ' + fmtDT(dev.lastSeenAt) + ' · ' + relTime(dev.lastSeenAt)), hr ? e('span', null, 'Last daily report ' + fmtDT(hr.time) + ' · ' + relTime(hr.time)) : null)),
       e('a', {href: CS_CONSOLE + '/#/tenants/6c5d8987-2305-4194-b4ac-44b5501af209/applications/' + dev.applicationId + '/devices/' + dev.devEui, target: '_blank', rel: 'noopener', style: {height: 32, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, borderRadius: 6, border: '1px solid #D2D6DC', fontSize: 11.5, fontWeight: 600, color: MPC.ink2, textDecoration: 'none'}}, ic(GW_IC.external, 14), 'Open in ChirpStack'));
     return e('div', null, back, bar, L.status === 'error' ? errBox(L.error + ' Showing the last data received.') : null, hwHeader, notes, hwTiles,
-      row([[consCard, 1, 640]]),
-      row([[dataCard, 1, 380], [alarmCard, 1, 320], [client, 1, 300]]),
-      row([[traffic, 2, 520], [chans, 1, 300]]),
-      row([[info, 1, 340], [readCard, 1, 380], [battCard, 1, 300]]),
+      row([[consCard, 2, 520], [client, 1, 300]]),
+      row([[dataCard, 1, 380], [alarmCard, 1, 320], [battCard, 1, 300]]),
+      row([[info, 1, 340], [readCard, 1, 380]]),
       row([[valveCard, 1, 640]]),
+      row([[traffic, 2, 520], [chans, 1, 300]]),
       row([[upsTable, 1, 640]]),
       row([[conn, 1, 380]]));
   }
