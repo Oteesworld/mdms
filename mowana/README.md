@@ -27,6 +27,30 @@ The seed loads the live app's roles (Admin, Ops, Finance, Vendor, Field, plus Vi
 its nine modules, and the live client Leeroy Systems with meter 004A7701240C2033. Seeded staff have no known password:
 an admin sets one in Settings › Users. Only the first admin (from the environment) can sign in at the start.
 
+## Customer portal: myaccount.leeroysystems.cloud
+
+The same Mowana app answers on `myaccount.leeroysystems.cloud` (set `MOWANA_PORTAL_HOST` to change it). There only
+customers can sign in; staff are told to use the Mowana address. Customers get the live portal design, filled with
+their own account:
+
+- **Overview / Usage**: water left, reading, battery and usage (hourly, daily, monthly) of their meters, from the live data.
+- **Purchases**: buy water (the meter is validated against Assets and the client accounts first), every purchase and
+  token, CSV statement.
+- **Support**: requests (leak, meter problem, token, billing…) with a reference; sent to the CRM when it is connected.
+- **Tenants** (landlords): add a tenant to a property with lease dates. The tenant gets their own login (SMS link to set
+  a password, valid 7 days) and buys the water while the lease runs; ending the lease, by the landlord or on its end
+  date, removes the meter from the tenant and gives buying back to the landlord.
+- **My account**: contact details, password, alert settings. KYC details are shown but only changed by a request with
+  documents, which staff approve under Clients › KYC requests.
+
+Alerts: every 30 minutes `portal:alerts` compares each meter's water left with the customer's threshold (and checks
+the leak flags) and raises at most one alert per meter per day, in the portal and by SMS. `portal:daily` ends expired
+leases, reminds landlords a week before, and sends waiting tickets to the CRM. The container runs the scheduler.
+
+**Settings › Integrations**: SMS, vending system, payment gateway and CRM. Each is *Not connected* or *Test mode*
+until its API is supplied: test mode runs the whole flow, but no SMS is delivered (see the SMS outbox), no money is
+taken and tokens are marked TEST. The real providers plug into `app/Support/Portal/{Sms,Vending,Payments,Crm}.php`.
+
 ## Deploy on the VPS (next to the live app)
 
 1. **DNS** (Hostinger › Domains › leeroysystems.cloud › DNS): add an `A` record `mowana` → the VPS IP address.

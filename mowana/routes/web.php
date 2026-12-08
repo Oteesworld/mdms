@@ -12,7 +12,13 @@ use App\Http\Controllers\LiveController;
 use App\Http\Controllers\MeterController;
 use App\Http\Controllers\NetworkController;
 use App\Http\Controllers\PasswordController;
-use App\Http\Controllers\PortalController;
+use App\Http\Controllers\Admin\IntegrationController;
+use App\Http\Controllers\Admin\KycReviewController;
+use App\Http\Controllers\Portal\AccountController as PortalAccount;
+use App\Http\Controllers\Portal\KycController;
+use App\Http\Controllers\Portal\PurchaseController;
+use App\Http\Controllers\Portal\TenancyController;
+use App\Http\Controllers\Portal\TicketController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -32,7 +38,26 @@ Route::middleware(['auth', 'track'])->group(function () {
 
     Route::prefix('api')->group(function () {
         Route::get('/bootstrap', [AppController::class, 'bootstrap']);
-        Route::get('/portal', [PortalController::class, 'show']);
+        // Customer portal (myaccount): the signed-in customer's own account. Staff may preview one read-only with ?account=ID.
+        Route::prefix('portal')->group(function () {
+            Route::get('/', [PortalAccount::class, 'show']);
+            Route::get('/meters/{eui}/summary', [PortalAccount::class, 'summary'])->where('eui', '[0-9a-fA-F]{16}');
+            Route::get('/statement', [PurchaseController::class, 'statement']);
+            Route::get('/kyc/documents/{document}', [KycController::class, 'document']);
+            // each limit has its own counter (the third argument)
+            Route::middleware('throttle:60,1,portal')->group(function () {
+                Route::put('/contact', [PortalAccount::class, 'contact']);
+                Route::put('/alerts', [PortalAccount::class, 'alertSettings']);
+                Route::post('/alerts/read', [PortalAccount::class, 'readAlerts']);
+                Route::post('/meters/validate', [PurchaseController::class, 'validateMeter']);
+                Route::post('/tenancies', [TenancyController::class, 'store']);
+                Route::put('/tenancies/{tenancy}', [TenancyController::class, 'update']);
+                Route::post('/tenancies/{tenancy}/end', [TenancyController::class, 'end']);
+            });
+            Route::post('/kyc', [KycController::class, 'store'])->middleware('throttle:10,60,kyc');
+            Route::post('/purchases', [PurchaseController::class, 'store'])->middleware('throttle:10,1,buy');
+            Route::post('/tickets', [TicketController::class, 'store'])->middleware('throttle:10,10,ticket');
+        });
         Route::put('/me/password', [PasswordController::class, 'change'])->middleware('throttle:10,1');
 
         // ChirpStack: form options, new gateways, new meters (each creates a device)
@@ -72,6 +97,11 @@ Route::middleware(['auth', 'track'])->group(function () {
                 Route::put('/modules/{module:key}', [ModuleController::class, 'update']);
             });
             Route::get('/accounts', [CustomerAccountController::class, 'index'])->middleware('perm:customers.manage');
+            Route::get('/kyc', [KycReviewController::class, 'index'])->middleware('perm:customers.manage');
+            Route::post('/kyc/{kyc}', [KycReviewController::class, 'decide'])->middleware('perm:customers.manage,2');
+            Route::get('/tickets', [IntegrationController::class, 'tickets'])->middleware('perm:customers.manage');
+            Route::get('/sms', [IntegrationController::class, 'outbox'])->middleware('perm:users.manage');
+            Route::put('/integrations/{name}', [IntegrationController::class, 'update'])->middleware('perm:users.manage,2');
             Route::middleware('perm:customers.manage,2')->group(function () {
                 Route::post('/accounts', [CustomerAccountController::class, 'store']);
                 Route::put('/accounts/{account}', [CustomerAccountController::class, 'update']);

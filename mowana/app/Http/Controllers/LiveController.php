@@ -3,10 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\CustomerMeter;
+use App\Support\LiveApi;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Read-only pass-through to the live MDMS API (ChirpStack gateways and devices, stored meter history).
@@ -46,27 +44,7 @@ class LiveController extends Controller
     private function forward(string $path, Request $request)
     {
         $query = array_filter($request->only(self::QUERY), fn ($v) => is_scalar($v) && preg_match('/^[a-z0-9]{1,12}$/i', (string) $v));
-        ksort($query);
-        $url = config('mowana.live_api').$path.($query ? '?'.http_build_query($query) : '');
-        $ttl = max(0, config('mowana.live_cache_seconds'));
-        $fetch = function () use ($url) {
-            try {
-                $r = Http::timeout(config('mowana.live_timeout'))->acceptJson()->withHeaders(['User-Agent' => 'Mowana-MDMS/1.0'])->get($url);
-                $json = $r->json();
-
-                return [$r->status(), is_array($json) ? $json : ['error' => 'The live API returned an unexpected answer (HTTP '.$r->status().').']];
-            } catch (\Throwable $e) {
-                Log::warning('live API '.$url.': '.$e->getMessage());
-
-                return [502, ['error' => 'Could not reach the live MDMS API.']];
-            }
-        };
-        $key = 'live:'.sha1($url);
-        $hit = $ttl ? Cache::get($key) : null;
-        [$status, $body] = $hit ?? $fetch();
-        if ($ttl && ! $hit && $status === 200) {
-            Cache::put($key, [$status, $body], $ttl);
-        }
+        [$status, $body] = LiveApi::get($path, $query);
 
         return response()->json($body, $status)->header('Cache-Control', 'no-store');
     }

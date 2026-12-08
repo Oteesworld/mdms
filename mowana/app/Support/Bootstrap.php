@@ -4,6 +4,9 @@ namespace App\Support;
 
 use App\Models\BulkMeter;
 use App\Models\CustomerAccount;
+use App\Models\KycRequest;
+use App\Support\Portal\Host;
+use App\Support\Portal\Integrations;
 use App\Models\Meter;
 use App\Support\ChirpStack\Client as ChirpStack;
 use App\Models\Module;
@@ -28,6 +31,8 @@ final class Bootstrap
             'modules' => Module::orderBy('sort')->get()->map(fn ($m) => self::module($m))->all(),
             'account' => $user->isCustomer() && $user->customerAccount ? self::account($user->customerAccount) : null,
             'liveApi' => config('mowana.live_api'),
+            'portalHost' => config('mowana.portal_host'),
+            'onPortalHost' => Host::isPortal(),
         ];
         if (($levels['users.manage'] ?? 0) > 0) {
             $out['users'] = User::with('role')->orderBy('name')->get()->map(fn ($u) => self::user($u))->all();
@@ -35,9 +40,11 @@ final class Bootstrap
             $out['permissions'] = Permission::orderBy('sort')->get(['key', 'label', 'group'])->all();
             $out['mail'] = MailSettings::public();
             $out['chirpstack'] = ChirpStack::public();
+            $out['integrations'] = Integrations::public();
         }
         if (($levels['customers.manage'] ?? 0) > 0) {
             $out['accounts'] = CustomerAccount::with(['meters', 'users'])->orderBy('name')->get()->map(fn ($a) => self::account($a, true))->all();
+            $out['kycPending'] = KycRequest::where('status', 'pending')->count();
             $out['roles'] ??= Role::orderBy('sort')->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name, 'slug' => $r->slug, 'isCustomer' => $r->is_customer])->all();
         }
 
@@ -112,9 +119,11 @@ final class Bootstrap
         $out = [
             'id' => $a->id, 'accountNo' => $a->account_no, 'name' => $a->name, 'kind' => $a->kind,
             'relationship' => $a->relationship, 'phone' => $a->phone, 'portalLogins' => $a->users->count(),
-            'meters' => $a->meters->map(fn ($m) => ['id' => $m->id, 'devEui' => $m->dev_eui, 'label' => $m->label, 'plot' => $m->plot, 'link' => $m->link, 'canVend' => $m->can_vend])->values()->all(),
+            'email' => $a->email, 'kycStatus' => $a->kyc_status,
+            'meters' => $a->meters->map(fn ($m) => ['id' => $m->id, 'devEui' => $m->dev_eui, 'stsNo' => $m->sts_no, 'label' => $m->label, 'plot' => $m->plot, 'link' => $m->link, 'canVend' => $m->can_vend])->values()->all(),
         ];
-        if ($withLogins) {
+        if ($withLogins) { // staff who manage customer accounts: KYC details too
+            $out += ['idType' => $a->id_type, 'idNumber' => $a->id_number, 'physicalAddress' => $a->physical_address, 'postalAddress' => $a->postal_address];
             $out['logins'] = $a->users->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'status' => $u->status])->values()->all();
         }
 

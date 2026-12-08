@@ -30,7 +30,8 @@ class AppController extends Controller
         $boot = Bootstrap::for($user);
         $boot['csrf'] = csrf_token();
         $json = json_encode($boot, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
-        $inject = '<script>window.__MOWANA__ = '.$json.';</script><script src="/mowana.js?v='.@filemtime(public_path('mowana.js')).'"></script>';
+        $inject = '<script>window.__MOWANA__ = '.$json.';</script><script src="/mowana.js?v='.@filemtime(public_path('mowana.js')).'"></script>'
+            .'<script src="/portal.js?v='.@filemtime(public_path('portal.js')).'"></script>';
         $html = preg_replace('~<script src="\./support\.js"></script>~', $inject.'<script src="/support.js"></script>', $html, 1);
 
         return response($html)->header('Content-Type', 'text/html; charset=utf-8')->header('Cache-Control', 'no-store');

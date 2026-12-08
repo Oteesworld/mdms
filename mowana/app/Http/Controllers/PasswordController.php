@@ -63,10 +63,15 @@ class PasswordController extends Controller
             'token' => ['required', 'string'], 'email' => ['required', 'email'],
             'password' => ['required', 'confirmed', self::rule()],
         ]);
-        $status = Password::reset(['email' => strtolower($data['email'])] + $data, function (User $user, string $password) {
+        $creds = ['email' => strtolower($data['email'])] + $data;
+        $save = function (User $user, string $password) {
             $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
             event(new PasswordReset($user));
-        });
+        };
+        $status = Password::reset($creds, $save);
+        if ($status === Password::INVALID_TOKEN) { // a tenant invitation lasts 7 days, not 60 minutes
+            $status = Password::broker('invites')->reset($creds, $save);
+        }
         if ($status !== Password::PASSWORD_RESET) {
             return back()->withInput($request->only('email'))->withErrors(['email' => 'This reset link is invalid or has expired. Ask for a new one.']);
         }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\Access;
+use App\Support\Portal\Host;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
@@ -31,7 +32,8 @@ class AuthController extends Controller
         $user = Auth::user();
         $refuse = ! $user->isActive() ? 'Your account is suspended. Contact your administrator.'
             : ($user->isCustomer() && ! Access::portalEnabled() ? 'The customer portal is switched off.'
-            : (! $user->role ? 'Your account has no role yet. Contact your administrator.' : null));
+            : (! $user->role ? 'Your account has no role yet. Contact your administrator.'
+            : (Host::isPortal() && ! $user->isCustomer() ? 'This site is for customers. Leeroy staff sign in at https://'.parse_url(config('app.url'), PHP_URL_HOST).'.' : null)));
         if ($refuse) {
             Auth::logout();
             throw ValidationException::withMessages(['email' => $refuse]);

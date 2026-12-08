@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class CustomerMeter extends Model
 {
-    protected $fillable = ['dev_eui', 'label', 'plot', 'link', 'can_vend'];
+    protected $fillable = ['dev_eui', 'sts_no', 'label', 'plot', 'link', 'can_vend'];
 
     protected $casts = ['can_vend' => 'bool'];
 

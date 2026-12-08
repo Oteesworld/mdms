@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>@yield('title') · Leeroy MDMS</title>
+<title>@yield('title') · {{ $portal ? 'My Water Account' : 'Leeroy MDMS' }}</title>
 <link rel="icon" href="/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -27,8 +27,14 @@ a{color:#00468C;font-weight:600;text-decoration:none}a:hover{text-decoration:und
 <form class="card" method="POST" action="@yield('action')">
   @csrf
   <img class="logo" src="/assets/leeroy-logo.png" alt="Leeroy Systems">
+  @if ($portal)
+  <div class="sub" style="margin-bottom:6px;font-size:15px;font-weight:600;color:#181D23">My Water Account</div>
+  <div class="sub">@yield('sub', 'Buy water, follow your usage and manage your account')</div>
+  <span class="test">Pre-production test site · purchases and SMS run in test mode</span>
+  @else
   <div class="sub">@yield('sub', 'Smart meter management · staff and customer sign-in')</div>
   <span class="test">Mowana test environment · live data, separate accounts</span>
+  @endif
   @if (session('status'))<div class="ok">{{ session('status') }}</div>@endif
   @if ($errors->any())<div class="err">{{ $errors->first() }}</div>@endif
   @yield('body')

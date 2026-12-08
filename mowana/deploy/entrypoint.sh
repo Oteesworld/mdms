@@ -8,4 +8,6 @@ php artisan package:discover --ansi >/dev/null
 php artisan config:cache && php artisan route:cache && php artisan view:cache
 for i in 1 2 3 4 5 6 7 8 9 10; do php artisan migrate --force && break; echo "database not ready, retrying in 3s" >&2; sleep 3; done
 php artisan db:seed --force   # adds only missing rows; edits made in Settings are kept
+# portal alerts, lease ends and CRM retries (routes/console.php)
+(while true; do php artisan schedule:run --no-interaction >/dev/null 2>&1; sleep 60; done) &
 exec frankenphp php-server --listen :8080 --root public/

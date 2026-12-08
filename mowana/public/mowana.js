@@ -23,12 +23,14 @@
 .mw-btn[disabled]{opacity:.55;cursor:default}
 .mw-toast{position:fixed;right:18px;bottom:18px;z-index:6000;padding:10px 14px;border-radius:7px;font:600 12.5px Roboto,system-ui,sans-serif;color:#fff;background:#237A48;box-shadow:0 6px 20px rgba(16,24,40,.2);max-width:360px}
 .mw-toast.bad{background:#B3261E}
+.mw-cust [data-lm-aside],.mw-cust main>header{display:none!important}
 .mw-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:1300;background:#FAF0DC;color:#965A00;font:600 11px Roboto,system-ui,sans-serif;padding:4px 10px;border-radius:12px;border:1px solid #EFDDB8;pointer-events:none}`;
 
   function ready(fn) { document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn) : fn(); }
   ready(() => {
     const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
-    const b = document.createElement('div'); b.className = 'mw-banner'; b.textContent = 'Mowana test environment · live data'; document.body.appendChild(b);
+    if ((D().user || {}).isCustomer) document.body.classList.add('mw-cust'); // customers: the portal fills the page
+    const b = document.createElement('div'); b.className = 'mw-banner'; b.textContent = D().onPortalHost ? 'Pre-production test site · purchases and SMS in test mode' : 'Mowana test environment · live data'; document.body.appendChild(b);
   });
 
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -162,14 +164,15 @@
 
   // ---- customer accounts ----
   // Meters are edited one per line: DEVEUI | label | plot | owner/occupant | vend yes/no
-  const meterLines = a => (a ? a.meters : []).map(m => [m.devEui.toUpperCase(), m.label || '', m.plot || '', m.link, m.canVend ? 'yes' : 'no'].join(' | ')).join('\n');
+  const meterLines = a => (a ? a.meters : []).map(m => [m.devEui.toUpperCase(), m.label || '', m.plot || '', m.link, m.canVend ? 'yes' : 'no'].concat(m.stsNo ? [m.stsNo] : []).join(' | ')).join('\n');
   function parseMeters(txt) {
     return txt.split('\n').map(l => l.trim()).filter(Boolean).map((l, i) => {
       const p = l.split('|').map(x => x.trim());
       if (!/^[0-9a-fA-F]{16}$/.test(p[0] || '')) throw new Error('Meter line ' + (i + 1) + ': the first value must be the 16-character DevEUI.');
       const link = (p[3] || 'owner').toLowerCase();
       if (['owner', 'occupant'].indexOf(link) < 0) throw new Error('Meter line ' + (i + 1) + ': the 4th value must be owner or occupant.');
-      return {dev_eui: p[0], label: p[1] || null, plot: p[2] || null, link, can_vend: !/^(no|n|false|0)$/i.test(p[4] || 'yes')};
+      if (p[5] && !/^\d{11,20}$/.test(p[5])) throw new Error('Meter line ' + (i + 1) + ': the 6th value is the STS number (11 to 20 digits).');
+      return {dev_eui: p[0], label: p[1] || null, plot: p[2] || null, link, can_vend: !/^(no|n|false|0)$/i.test(p[4] || 'yes'), sts_no: p[5] || null};
     });
   }
   function accountForm(a, kind) {
@@ -179,16 +182,25 @@
       {name: 'name', label: 'Customer name', value: a ? a.name : ''},
       {name: 'kind', label: 'Type', type: 'select', value: a ? a.kind : (kind || 'domestic'), options: [['domestic', 'Domestic'], ['business', 'Business'], ['government', 'Government']]},
       {name: 'relationship', label: 'Relationship', type: 'select', value: a ? a.relationship : (kind && kind !== 'domestic' ? 'owner_occupier' : 'tenant'), options: [['tenant', 'Tenant'], ['landlord', 'Landlord'], ['owner_occupier', 'Owner-occupier'], ['property_owner', 'Property owner']]},
-      {name: 'phone', label: 'Phone', value: a ? a.phone : '', placeholder: '+267 …', full: true},
+      {name: 'phone', label: 'Mobile (SMS)', value: a ? a.phone : '', placeholder: '+267 …'},
+      {name: 'email', label: 'Email', type: 'email', value: a ? a.email : ''},
+      {section: 'KYC · customers can only ask for changes; they are reviewed under KYC requests'},
+      {name: 'id_type', label: 'ID type', type: 'select', value: a ? a.idType || '' : '', options: [['', '—'], ['omang', 'Omang'], ['passport', 'Passport'], ['company_reg', 'Company registration'], ['government', 'Government entity']]},
+      {name: 'id_number', label: 'ID number', value: a ? a.idNumber : ''},
+      {name: 'physical_address', label: 'Physical address', value: a ? a.physicalAddress : ''},
+      {name: 'postal_address', label: 'Postal address', value: a ? a.postalAddress : ''},
+      {name: 'kyc_status', label: 'KYC status', type: 'select', value: a ? a.kycStatus || 'pending' : 'pending', options: [['pending', 'Not verified'], ['verified', 'Verified']], full: true},
+      {section: 'Meters'},
       {name: 'meters', label: 'Meters (one per line)', type: 'textarea', value: meterLines(a), full: true, rows: 4,
-        hint: 'DEVEUI | label | plot | owner or occupant | vend yes/no — e.g. 004A7701240C2033 | Office meter 1 | Gaborone office | owner | yes. Live meters: ' + ['004A7701240C1FC9', '004A7701240C2033', '8695311001828500', '9CD9CB00000344B0'].join(', ')},
+        hint: 'DEVEUI | label | plot | owner or occupant | vend yes/no | STS number (optional, needed to buy tokens) — e.g. 004A7701240C2033 | Office meter 1 | Gaborone office | owner | yes | 04100012345. Live meters: ' + ['004A7701240C1FC9', '004A7701240C2033', '8695311001828500', '9CD9CB00000344B0'].join(', ')},
       {section: hasLogin ? 'Portal logins: ' + a.logins.map(l => l.email).join(', ') + ' · add another below (optional)' : 'Portal login (optional): lets the customer sign in to see this account'},
       {name: 'login_name', label: 'Login name', value: ''},
       {name: 'login_email', label: 'Login email', type: 'email', value: ''},
       {name: 'login_password', label: 'Login password', type: 'password', value: '', full: true, hint: 'At least 10 characters. Share it with the customer securely.'}
     ];
     const actions = [{label: isNew ? 'Create account' : 'Save account', run: async v => {
-      const body = {account_no: v.account_no, name: v.name, kind: v.kind, relationship: v.relationship, phone: v.phone || null, meters: parseMeters(v.meters)};
+      const body = {account_no: v.account_no, name: v.name, kind: v.kind, relationship: v.relationship, phone: v.phone || null, email: v.email || null,
+        id_type: v.id_type || null, id_number: v.id_number || null, physical_address: v.physical_address || null, postal_address: v.postal_address || null, kyc_status: v.kyc_status, meters: parseMeters(v.meters)};
       if (v.login_email || v.login_password) body.login = {name: v.login_name || v.name, email: v.login_email, password: v.login_password};
       await api(isNew ? 'POST' : 'PUT', isNew ? '/api/admin/accounts' : '/api/admin/accounts/' + a.id, body);
       await refresh(); toast(isNew ? 'Client account created' : 'Client account saved');
@@ -389,5 +401,5 @@
     document.body.appendChild(f); f.submit();
   }
 
-  window.Mowana = {api, refresh, toast, userForm, roleForm, setLevel, setModule, accountForm, signOut, myAccount, resetLink, mailForm, mailTest, bulkForm, bulkImport, csOptions, profLabel, gatewayForm, csForm, csTest, csChanges};
+  window.Mowana = {api, refresh, toast, dialog, esc, userForm, roleForm, setLevel, setModule, accountForm, signOut, myAccount, resetLink, mailForm, mailTest, bulkForm, bulkImport, csOptions, profLabel, gatewayForm, csForm, csTest, csChanges};
 })();

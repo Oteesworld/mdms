@@ -275,5 +275,15 @@ rep("Commission a LoRaWAN meter and link it to a client", "Registers the meter a
 # gateways: add gateway bar on the list
 rep("      out.gwPage = renderGatewaysPage(this);", "      out.gwPage = st.gwSel ? renderGatewaysPage(this) : React.createElement('div', null, mwGwBar(this), renderGatewaysPage(this));")
 
+# ================================================================ release 4: customer portal (myaccount)
+# customers see the full portal (Overview, Usage, Purchases, Support, Tenants, My account); staff preview a real account read-only
+rep("      if (mwCust()) out.portalPage = renderMyPortal(this, MW().account);", "      if (mwCust()) out.portalPage = mwPortal(this);")
+rep("out.portalPage = open ? renderMyPortal(this, open, () => this.setState({cpAcct: null}))", "out.portalPage = open ? mwPortal(this, open.id, () => this.setState({cpAcct: null}))")
+# Settings > Integrations (SMS, vending, payment gateway, CRM)
+rep("const tabs = [manage && 'Users', manage && 'Roles & permissions', manage && 'Modules', manage && 'Email', manage && 'ChirpStack'].filter(Boolean);",
+    "const tabs = [manage && 'Users', manage && 'Roles & permissions', manage && 'Modules', manage && 'Email', manage && 'ChirpStack', manage && 'Integrations'].filter(Boolean);")
+rep("out.setIsMail = cur === 'Email' || cur === 'ChirpStack';", "out.setIsMail = cur === 'Email' || cur === 'ChirpStack' || cur === 'Integrations';")
+rep("out.mailPage = cur === 'Email' ? mwMailCard(edit) : cur === 'ChirpStack' ? mwCsCard(edit) : null;", "out.mailPage = cur === 'Email' ? mwMailCard(edit) : cur === 'ChirpStack' ? mwCsCard(edit) : cur === 'Integrations' ? mwIntegCard(edit) : null;")
+
 P.write_text(s, encoding='utf-8')
 print('patched', P.name)
