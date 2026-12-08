@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\BulkMeter;
 use App\Models\CustomerAccount;
 use App\Models\Module;
 use App\Models\Permission;
@@ -30,13 +31,37 @@ final class Bootstrap
             $out['users'] = User::with('role')->orderBy('name')->get()->map(fn ($u) => self::user($u))->all();
             $out['roles'] = Role::with('permissions')->withCount('users')->orderBy('sort')->orderBy('id')->get()->map(fn ($r) => self::role($r))->all();
             $out['permissions'] = Permission::orderBy('sort')->get(['key', 'label', 'group'])->all();
+            $out['mail'] = MailSettings::public();
         }
         if (($levels['customers.manage'] ?? 0) > 0) {
             $out['accounts'] = CustomerAccount::with(['meters', 'users'])->orderBy('name')->get()->map(fn ($a) => self::account($a, true))->all();
             $out['roles'] ??= Role::orderBy('sort')->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name, 'slug' => $r->slug, 'isCustomer' => $r->is_customer])->all();
         }
 
+        // Clients > Domestic / Business / Government: the registered accounts of each type the user can open
+        $kinds = array_keys(array_filter(['domestic' => 'domestic', 'business' => 'business', 'government' => 'gov'], fn ($s) => ($levels['screen.'.$s] ?? 0) > 0));
+        if ($kinds && ! $user->isCustomer()) {
+            $withLogins = ($levels['customers.manage'] ?? 0) > 0;
+            $out['clients'] = CustomerAccount::with(['meters', 'users'])->whereIn('kind', $kinds)->orderBy('name')->get()->map(fn ($a) => self::account($a, $withLogins))->all();
+        }
+        if (($levels['screen.bulk'] ?? 0) > 0) {
+            $out['bulkMeters'] = BulkMeter::with('customerAccount')->orderBy('meter_no')->get()->map(fn ($m) => self::bulkMeter($m))->all();
+            $out['bulkOptions'] = ['roles' => BulkMeter::ROLES, 'sizes' => BulkMeter::SIZES, 'types' => BulkMeter::TYPES, 'statuses' => BulkMeter::STATUSES,
+                'accounts' => CustomerAccount::orderBy('name')->get(['id', 'name', 'account_no', 'kind'])->map(fn ($a) => ['id' => $a->id, 'name' => $a->name, 'accountNo' => $a->account_no, 'kind' => $a->kind])->all()];
+        }
+
         return $out;
+    }
+
+    public static function bulkMeter(BulkMeter $m): array
+    {
+        return [
+            'id' => $m->id, 'meterNo' => $m->meter_no, 'name' => $m->name, 'devEui' => $m->dev_eui, 'role' => $m->role,
+            'roleLabel' => BulkMeter::ROLES[$m->role] ?? $m->role, 'dma' => $m->dma, 'suburb' => $m->suburb, 'size' => $m->size,
+            'meterType' => $m->meter_type, 'lat' => $m->latitude, 'lng' => $m->longitude, 'installedOn' => optional($m->installed_on)->toDateString(),
+            'accountId' => $m->customer_account_id, 'account' => $m->customerAccount ? $m->customerAccount->name.' · '.$m->customerAccount->account_no : null,
+            'status' => $m->status, 'notes' => $m->notes,
+        ];
     }
 
     public static function user(User $u): array
@@ -67,7 +92,7 @@ final class Bootstrap
     {
         $out = [
             'id' => $a->id, 'accountNo' => $a->account_no, 'name' => $a->name, 'kind' => $a->kind,
-            'relationship' => $a->relationship, 'phone' => $a->phone,
+            'relationship' => $a->relationship, 'phone' => $a->phone, 'portalLogins' => $a->users->count(),
             'meters' => $a->meters->map(fn ($m) => ['id' => $m->id, 'devEui' => $m->dev_eui, 'label' => $m->label, 'plot' => $m->plot, 'link' => $m->link, 'canVend' => $m->can_vend])->values()->all(),
         ];
         if ($withLogins) {

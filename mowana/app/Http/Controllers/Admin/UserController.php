@@ -7,6 +7,8 @@ use App\Models\Role;
 use App\Models\User;
 use App\Support\Access;
 use App\Support\Bootstrap;
+use App\Support\MailSettings;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -54,6 +56,25 @@ class UserController extends Controller
         $user->delete();
 
         return response()->json(['deleted' => true]);
+    }
+
+    /** POST /api/admin/users/{user}/reset-link: a one-hour reset link to hand to the user (also emailed when email is set up). */
+    public function resetLink(User $user)
+    {
+        $token = Password::broker()->createToken($user);
+        $url = url(route('password.reset', ['token' => $token, 'email' => $user->email], false));
+        $emailed = false;
+        if (MailSettings::configured()) {
+            MailSettings::apply();
+            try {
+                $user->sendPasswordResetNotification($token);
+                $emailed = true;
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        return response()->json(['url' => $url, 'emailed' => $emailed, 'expiresMinutes' => (int) config('auth.passwords.users.expire', 60)]);
     }
 
     private function validated(Request $request, ?User $user): array

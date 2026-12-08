@@ -20,11 +20,16 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $sort = 0;
+        $added = []; // permissions new in this release: built-in roles get their default level for them
         foreach (Catalog::SCREENS as $key => $label) {
-            Permission::firstOrCreate(['key' => 'screen.'.$key], ['label' => $label, 'group' => 'screens', 'sort' => $sort++]);
+            $p = Permission::firstOrCreate(['key' => 'screen.'.$key], ['label' => $label, 'group' => 'screens', 'sort' => $sort]);
+            $p->wasRecentlyCreated ? $added[] = $p->key : $p->update(['sort' => $sort]);
+            $sort++;
         }
         foreach (Catalog::CAPABILITIES as $key => $label) {
-            Permission::firstOrCreate(['key' => $key], ['label' => $label, 'group' => 'capabilities', 'sort' => $sort++]);
+            $p = Permission::firstOrCreate(['key' => $key], ['label' => $label, 'group' => 'capabilities', 'sort' => $sort]);
+            $p->wasRecentlyCreated ? $added[] = $p->key : $p->update(['sort' => $sort]);
+            $sort++;
         }
 
         $caps = array_keys(Catalog::CAPABILITIES);
@@ -43,6 +48,14 @@ class DatabaseSeeder extends Seeder
                     $grant[Permission::where('key', 'screen.'.$s)->value('id')] = ['level' => 2];
                 }
                 $role->permissions()->sync($grant);
+            } elseif ($added) {
+                foreach ($added as $key) {
+                    $i = array_search($key, $caps, true);
+                    $lv = $i !== false ? $levels[$i] : (in_array(substr($key, 7), $screens, true) ? 2 : 0);
+                    if ($lv > 0) {
+                        $role->permissions()->syncWithoutDetaching([Permission::where('key', $key)->value('id') => ['level' => $lv]]);
+                    }
+                }
             }
             $sort++;
         }

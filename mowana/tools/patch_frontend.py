@@ -30,7 +30,8 @@ def rep_block(start, end, new):
 rep('''<div style="width:26px;height:26px;border-radius:50%;background:#EEF0F2;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#49515C">LK</div>
 <div style="flex:1;min-width:0"><div style="font-size:11.5px;color:#181D23;font-weight:600">Leeroy Kgosi</div><div style="font-size:9.5px;color:#767E89">Network administrator</div></div>''',
 '''<div style="width:26px;height:26px;border-radius:50%;background:#EEF0F2;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#49515C;flex:none">{{ meIni }}</div>
-<div style="flex:1;min-width:0"><div style="font-size:11.5px;color:#181D23;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ meName }}</div><div style="font-size:9.5px;color:#767E89;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ meTitle }}</div></div>
+<div onClick="{{ myAccount }}" title="My account · change password" style="flex:1;min-width:0;cursor:pointer"><div style="font-size:11.5px;color:#181D23;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ meName }}</div><div style="font-size:9.5px;color:#767E89;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ meTitle }}</div></div>
+<div onClick="{{ myAccount }}" title="My account · change password" style="flex:none;cursor:pointer;padding:4px;border-radius:5px;display:flex" style-hover="background:#EBF1F8"><svg viewBox="0 0 24 24" width="15" height="15" style="fill:none;stroke:#00468C;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M14.5 9.5a4 4 0 1 1-1.2-2.8M13.3 6.7 20 13.4l-2 2-1.5-1.5-1.5 1.5-1.5-1.5"/></svg></div>
 <div onClick="{{ signOut }}" title="Sign out" style="flex:none;font-size:11px;font-weight:600;color:#00468C;cursor:pointer;padding:4px 6px;border-radius:5px" style-hover="background:#EBF1F8">Sign out</div>''')
 
 # ---------------------------------------------------------------- settings markup
@@ -73,6 +74,7 @@ rep_block('<sc-if value="{{ isSettings }}" hint-placeholder-val="{{ false }}">',
 </sc-for>
 </div>
 </sc-if>
+<sc-if value="{{ setIsMail }}" hint-placeholder-val="{{ false }}"><div>{{ mailPage }}</div></sc-if>
 <sc-if value="{{ setIsAccounts }}" hint-placeholder-val="{{ false }}">
 <div style="background:#fff;border:1px solid #E0E3E7;border-radius:8px;overflow:auto">
 <div style="padding:11px 14px;border-bottom:1px solid #ECEEF1;display:flex;align-items:center;gap:10px"><span style="font-size:12.5px;font-weight:600;flex:1">Customer portal accounts · {{ acctCount }}</span><sc-if value="{{ canEditAccounts }}" hint-placeholder-val="{{ true }}"><span onClick="{{ newAccount }}" style="padding:6px 12px;border-radius:6px;background:#00468C;color:#fff;font-size:11.5px;font-weight:600;cursor:pointer">+ New account</span></sc-if></div>
@@ -113,18 +115,19 @@ rep("    const st = this.state, go = s => () => this.setState({screen: s, sel: n
     const st = this.state, go = s => () => this.setState({screen: s, sel: null, navMobile: false, meterSel: null, gwSel: null, orgSel: null, bulkSel: null, bulkFrom: null, cpAcct: null});
     const me = MW().user || {};""")
 rep("      nav: NAV.map(n => n[0] === 'g'", """      meName: me.name || '', meTitle: (me.title || me.role || '') + (me.role && me.title && me.role !== me.title ? ' · ' + me.role : ''),
-      meIni: (me.name || '?').split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase(), signOut: () => window.Mowana && window.Mowana.signOut(),
+      meIni: (me.name || '?').split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase(), signOut: () => window.Mowana && window.Mowana.signOut(), myAccount: () => window.Mowana && window.Mowana.myAccount(),
       nav: mwNav().map(n => n[0] === 'g'""")
 
 # ---------------------------------------------------------------- settings logic
 rep_block("    if (s === 'settings') {", "      return out;\n    }", r"""    if (s === 'settings') {
       const D = MW(), manage = mwCan('users.manage'), edit = mwCan('users.manage', 2), accts = mwCan('customers.manage'), editAcct = mwCan('customers.manage', 2);
-      const tabs = [manage && 'Users', manage && 'Roles & permissions', manage && 'Modules', accts && 'Customer accounts'].filter(Boolean);
+      const tabs = [manage && 'Users', manage && 'Roles & permissions', manage && 'Modules', manage && 'Email'].filter(Boolean);
       const cur = tabs.indexOf(st.setTab) >= 0 ? st.setTab : tabs[0];
       const tab = t => ({label: t, go: () => this.setState({setTab: t}), weight: cur === t ? 600 : 500, bg: cur === t ? '#00468C' : '#fff', color: cur === t ? '#fff' : '#49515C', border: cur === t ? '#00468C' : '#E0E3E7'});
       out.setTabs = tabs.map(tab);
       out.setNote = tabs.length ? 'Changes are saved immediately' : 'You do not have access to any settings.';
-      out.setIsUsers = cur === 'Users'; out.setIsRoles = cur === 'Roles & permissions'; out.setIsModules = cur === 'Modules'; out.setIsAccounts = cur === 'Customer accounts';
+      out.setIsUsers = cur === 'Users'; out.setIsRoles = cur === 'Roles & permissions'; out.setIsModules = cur === 'Modules'; out.setIsAccounts = false; out.setIsMail = cur === 'Email';
+      out.mailPage = cur === 'Email' ? mwMailCard(edit) : null;
       out.canEditUsers = edit; out.canEditAccounts = editAcct;
       const M = window.Mowana || {};
       const staff = D.users || []; // staff and customer portal logins
@@ -217,6 +220,30 @@ s = s[:i] + body + s[j:]
 s, n = re.subn(r"const MDMS_API = \(\(\) => \{.*?\}\)\(\);", "const MDMS_API = location.origin; // MOWANA: Laravel forwards /api/gateways and /api/devices to the live API", s, count=1)
 assert n == 1, 'MDMS_API'
 rep("      if (r.ok && j) return j;", "      if (r.status === 401) { location.href = '/login'; return new Promise(() => {}); }\n      if (r.ok && j) return j;")
+
+# ================================================================ release 2: data pipeline, client accounts, bulk meters, email
+EXTRA = (pathlib.Path(__file__).resolve().parent / 'frontend_extra.js').read_text(encoding='utf-8')
+rep("// MOWANA: the customer portal for a real account", EXTRA + r"""// MOWANA: Settings > Email card
+function mwMailCard(edit) {
+  const e = React.createElement, {card, kv, pill} = mpKit(), m = MW().mail || {}, M = window.Mowana || {};
+  const btn = (t, go, pri) => e('span', {onClick: go, style: {padding: '6px 12px', borderRadius: 6, background: pri ? MPC.blue : '#fff', color: pri ? '#fff' : MPC.blue, border: '1px solid ' + (pri ? MPC.blue : '#B8CFE8'), fontSize: 11.5, fontWeight: 600, cursor: 'pointer'}}, t);
+  return card('Outgoing email', MP_IC.mail, m.configured ? pill('Set up', MPC.okText, MPC.okBg) : pill('Not set up', MPC.warnText, MPC.warnBg),
+    e('div', null,
+      e('div', {style: {fontSize: 11.5, color: MPC.ink2, lineHeight: 1.5, marginBottom: 12}}, 'Used for “Forgot your password?” emails. Without it, users who forget their password ask an administrator, who opens the user in Settings › Users and clicks Reset link.'),
+      m.configured ? e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 14}},
+        kv('SMTP server', m.host + ':' + m.port), kv('Encryption', m.encryption === 'ssl' ? 'SSL/TLS' : m.encryption === 'tls' ? 'STARTTLS' : 'None'), kv('Username', m.username || '—'), kv('From', (m.fromName ? m.fromName + ' <' : '') + m.fromAddress + (m.fromName ? '>' : ''))) : null,
+      edit ? e('div', {style: {display: 'flex', gap: 8}}, btn(m.configured ? 'Change settings' : 'Set up email', () => M.mailForm && M.mailForm(), true), m.configured ? btn('Send me a test email', () => M.mailTest && M.mailTest()) : null) : null), {maxWidth: 760});
+}
+
+// MOWANA: the customer portal for a real account""")
+
+rep("  portal: 'M3.5 4.5h17V16h-17zM8.5 20h7M12 16v4',\n", "  portal: 'M3.5 4.5h17V16h-17zM8.5 20h7M12 16v4',\n  mdm: 'M19.5 12a7.5 7.5 0 0 1-12.8 5.3M4.5 12a7.5 7.5 0 0 1 12.8-5.3M17.5 3.5v3.3h-3.3M6.5 20.5v-3.3h3.3',\n")
+rep("['dash', 'Dashboard'], ['map', 'Network map'], ['reports', 'Reports'],\n", "['dash', 'Dashboard'], ['map', 'Network map'], ['reports', 'Reports'],\n  ['g', 'Meter data'], ['mdm', 'Data pipeline'],\n")
+rep("  reports: ['Analytics', 'Reports'], network:", "  reports: ['Analytics', 'Reports'], mdm: ['Meter data', 'Meter data pipeline'], network:")
+rep("    const out = {isTable: false, isReports:", "    const out = {mwTop: null, isTable: false, isReports:")
+rep("    if (s === 'gateways') {\n", "    if (s === 'mdm') { out.mp = renderPipeline(this); return out; }\n    if (s === 'gateways') {\n")
+rep("    const cfg = TABLES[s];\n    if (!cfg) return out;\n", "    const cfg = TABLES[s];\n    if (!cfg) return out;\n    out.mwTop = s === 'bulk' ? mwBulkPanel(this) : ['domestic', 'business', 'gov'].indexOf(s) >= 0 ? mwClientsPanel(this, s) : null;\n")
+rep('<sc-if value="{{ isTable }}" hint-placeholder-val="{{ false }}">\n<div>\n', '<sc-if value="{{ isTable }}" hint-placeholder-val="{{ false }}">\n<div>\n<sc-if value="{{ mwTop }}" hint-placeholder-val="{{ false }}"><div style="margin-bottom:12px">{{ mwTop }}</div></sc-if>\n')
 
 P.write_text(s, encoding='utf-8')
 print('patched', P.name)

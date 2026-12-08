@@ -36,7 +36,7 @@ class LiveController extends Controller
             if (! $user->customer_account_id || ! $owns) {
                 return response()->json(['error' => 'This meter is not on your account.'], 403);
             }
-        } elseif (! collect(['meters', 'domestic', 'business', 'gov', 'portal', 'dash', 'map'])->contains(fn ($s) => $user->level('screen.'.$s) > 0)) {
+        } elseif (! collect(['meters', 'mdm', 'bulk', 'domestic', 'business', 'gov', 'portal', 'dash', 'map'])->contains(fn ($s) => $user->level('screen.'.$s) > 0)) {
             return response()->json(['error' => 'You do not have access to meter data.'], 403);
         }
 

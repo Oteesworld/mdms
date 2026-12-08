@@ -1,18 +1,25 @@
 <?php
 
 use App\Http\Controllers\Admin\CustomerAccountController;
+use App\Http\Controllers\Admin\MailController;
 use App\Http\Controllers\Admin\ModuleController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\AppController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BulkMeterController;
 use App\Http\Controllers\LiveController;
+use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\PortalController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'show'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:20,1');
+    Route::get('/forgot-password', [PasswordController::class, 'forgotForm'])->name('password.request');
+    Route::post('/forgot-password', [PasswordController::class, 'sendLink'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordController::class, 'resetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordController::class, 'reset'])->middleware('throttle:10,1')->name('password.update');
 });
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
@@ -24,6 +31,16 @@ Route::middleware(['auth', 'track'])->group(function () {
     Route::prefix('api')->group(function () {
         Route::get('/bootstrap', [AppController::class, 'bootstrap']);
         Route::get('/portal', [PortalController::class, 'show']);
+        Route::put('/me/password', [PasswordController::class, 'change'])->middleware('throttle:10,1');
+
+        // Assets > Bulk meters
+        Route::get('/bulk-meters', [BulkMeterController::class, 'index'])->middleware('perm:screen.bulk');
+        Route::middleware(['perm:screen.bulk', 'perm:meter.commission,2'])->group(function () {
+            Route::post('/bulk-meters', [BulkMeterController::class, 'store']);
+            Route::post('/bulk-meters/import', [BulkMeterController::class, 'import']);
+            Route::put('/bulk-meters/{bulkMeter}', [BulkMeterController::class, 'update']);
+            Route::delete('/bulk-meters/{bulkMeter}', [BulkMeterController::class, 'destroy']);
+        });
 
         // Live data, read-only, from the production MDMS API
         Route::get('/gateways/{id?}', [LiveController::class, 'gateways'])->where('id', '[0-9a-fA-F]{16}');
@@ -35,6 +52,9 @@ Route::middleware(['auth', 'track'])->group(function () {
             Route::middleware('perm:users.manage,2')->group(function () {
                 Route::post('/users', [UserController::class, 'store']);
                 Route::put('/users/{user}', [UserController::class, 'update']);
+                Route::post('/users/{user}/reset-link', [UserController::class, 'resetLink'])->middleware('throttle:20,1');
+                Route::put('/mail', [MailController::class, 'update']);
+                Route::post('/mail/test', [MailController::class, 'test'])->middleware('throttle:5,1');
                 Route::delete('/users/{user}', [UserController::class, 'destroy']);
                 Route::post('/roles', [RoleController::class, 'store']);
                 Route::put('/roles/{role}', [RoleController::class, 'update']);

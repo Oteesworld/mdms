@@ -34,6 +34,7 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
   function toast(msg, bad) {
+    document.querySelectorAll('.mw-toast').forEach(x => x.remove());
     const t = document.createElement('div'); t.className = 'mw-toast' + (bad ? ' bad' : ''); t.textContent = msg;
     document.body.appendChild(t); setTimeout(() => t.remove(), bad ? 6000 : 2800);
   }
@@ -66,7 +67,7 @@
       let input;
       if (f.type === 'select') input = `<select id="${id}" name="${f.name}">${f.options.map(o => `<option value="${esc(o[0])}"${String(o[0]) === String(f.value) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
       else if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.name}" rows="${f.rows || 4}" spellcheck="false">${esc(f.value)}</textarea>`;
-      else input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value)}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''} autocomplete="${f.type === 'password' ? 'new-password' : 'off'}">`;
+      else input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value)}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''} autocomplete="${f.autocomplete || (f.type === 'password' ? 'new-password' : 'off')}"${f.readonly ? ' readonly' : ''}${f.max ? ` max="${esc(f.max)}"` : ''}>`;
       return `<div class="${full.trim()}" data-for="${f.name}"><label for="${id}">${esc(f.label)}</label>${input}${f.hint ? `<div class="mw-hint">${esc(f.hint)}</div>` : ''}</div>`;
     };
     ov.innerHTML = `<div class="mw-dlg" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><form class="mw-bd" novalidate>${fields.map(field).join('')}<div class="mw-err"></div></form>
@@ -115,6 +116,7 @@
       await api(isNew ? 'POST' : 'PUT', isNew ? '/api/admin/users' : '/api/admin/users/' + u.id, body);
       await refresh(); toast(isNew ? 'User created' : 'User saved');
     }}];
+    if (!isNew) actions.push({label: 'Reset link', left: true, run: async () => { await resetLink(u); }});
     if (!isNew && u.id !== (d.user || {}).id) actions.push({label: 'Delete user', left: true, cls: 'bad', run: async () => {
       if (!confirm('Delete ' + u.name + '? They will no longer be able to sign in.')) return true;
       await api('DELETE', '/api/admin/users/' + u.id); await refresh(); toast('User deleted');
@@ -169,13 +171,13 @@
       return {dev_eui: p[0], label: p[1] || null, plot: p[2] || null, link, can_vend: !/^(no|n|false|0)$/i.test(p[4] || 'yes')};
     });
   }
-  function accountForm(a) {
+  function accountForm(a, kind) {
     const isNew = !a, hasLogin = a && a.logins && a.logins.length;
     const fields = [
       {name: 'account_no', label: 'Account number', value: a ? a.accountNo : '', placeholder: 'e.g. DOM-204137'},
       {name: 'name', label: 'Customer name', value: a ? a.name : ''},
-      {name: 'kind', label: 'Type', type: 'select', value: a ? a.kind : 'domestic', options: [['domestic', 'Domestic'], ['business', 'Business'], ['government', 'Government']]},
-      {name: 'relationship', label: 'Relationship', type: 'select', value: a ? a.relationship : 'tenant', options: [['tenant', 'Tenant'], ['landlord', 'Landlord'], ['owner_occupier', 'Owner-occupier'], ['property_owner', 'Property owner']]},
+      {name: 'kind', label: 'Type', type: 'select', value: a ? a.kind : (kind || 'domestic'), options: [['domestic', 'Domestic'], ['business', 'Business'], ['government', 'Government']]},
+      {name: 'relationship', label: 'Relationship', type: 'select', value: a ? a.relationship : (kind && kind !== 'domestic' ? 'owner_occupier' : 'tenant'), options: [['tenant', 'Tenant'], ['landlord', 'Landlord'], ['owner_occupier', 'Owner-occupier'], ['property_owner', 'Property owner']]},
       {name: 'phone', label: 'Phone', value: a ? a.phone : '', placeholder: '+267 …', full: true},
       {name: 'meters', label: 'Meters (one per line)', type: 'textarea', value: meterLines(a), full: true, rows: 4,
         hint: 'DEVEUI | label | plot | owner or occupant | vend yes/no — e.g. 004A7701240C2033 | Office meter 1 | Gaborone office | owner | yes. Live meters: ' + ['004A7701240C1FC9', '004A7701240C2033', '8695311001828500', '9CD9CB00000344B0'].join(', ')},
@@ -188,13 +190,117 @@
       const body = {account_no: v.account_no, name: v.name, kind: v.kind, relationship: v.relationship, phone: v.phone || null, meters: parseMeters(v.meters)};
       if (v.login_email || v.login_password) body.login = {name: v.login_name || v.name, email: v.login_email, password: v.login_password};
       await api(isNew ? 'POST' : 'PUT', isNew ? '/api/admin/accounts' : '/api/admin/accounts/' + a.id, body);
-      await refresh(); toast(isNew ? 'Customer account created' : 'Customer account saved');
+      await refresh(); toast(isNew ? 'Client account created' : 'Client account saved');
     }}];
     if (!isNew) actions.push({label: 'Delete account', left: true, cls: 'bad', run: async () => {
       if (!confirm('Delete ' + a.name + ' and its portal logins?')) return true;
       await api('DELETE', '/api/admin/accounts/' + a.id); await refresh(); toast('Customer account deleted');
     }});
-    dialog(isNew ? 'New customer account' : 'Customer account: ' + a.name, fields, actions);
+    dialog(isNew ? 'New ' + ({domestic: 'domestic', business: 'business', government: 'government'}[kind] || '') + ' client account' : 'Client account: ' + a.name, fields, actions);
+  }
+
+  // ---- my account: change my own password ----
+  function myAccount() {
+    const u = D().user || {};
+    dialog('My account · ' + (u.name || ''), [
+      {section: u.email + (u.role ? ' · ' + u.role : '')},
+      {name: 'current_password', label: 'Current password', type: 'password', value: '', full: true, autocomplete: 'current-password'},
+      {name: 'password', label: 'New password', type: 'password', value: '', hint: 'At least 10 characters.'},
+      {name: 'password_confirmation', label: 'Repeat new password', type: 'password', value: ''}
+    ], [{label: 'Change password', run: async v => {
+      if (v.password !== v.password_confirmation) throw new Error('The two new passwords do not match.');
+      await api('PUT', '/api/me/password', v);
+      toast('Password changed');
+    }}]);
+  }
+
+  // ---- administrator: a one-hour reset link for someone who forgot their password ----
+  async function resetLink(u) {
+    const j = await api('POST', '/api/admin/users/' + u.id + '/reset-link');
+    const box = dialog('Password reset link for ' + u.name, [
+      {section: (j.emailed ? 'Emailed to ' + u.email + '. ' : 'Email is not set up (Settings › Email), so nothing was sent. ') + 'You can also send this link yourself. It works once, for ' + j.expiresMinutes + ' minutes.'},
+      {name: 'url', label: 'Reset link', value: j.url, full: true, readonly: true}
+    ], [{label: 'Copy link', run: async v => { try { await navigator.clipboard.writeText(v.url); } catch (e) { box.form.querySelector('input').select(); document.execCommand('copy'); } toast('Link copied'); }}]);
+    box.form.querySelector('input').select();
+  }
+
+  // ---- Settings > Email: SMTP server for password reset emails ----
+  function mailForm() {
+    const m = D().mail || {};
+    dialog('Outgoing email', [
+      {section: 'Used to email password reset links. Leave the server empty to switch email off.'},
+      {name: 'host', label: 'SMTP server', value: m.host, placeholder: 'e.g. smtp.hostinger.com'},
+      {name: 'port', label: 'Port', type: 'number', value: m.port || 587},
+      {name: 'encryption', label: 'Encryption', type: 'select', value: m.encryption || 'tls', options: [['tls', 'STARTTLS (port 587)'], ['ssl', 'SSL/TLS (port 465)'], ['none', 'None']]},
+      {name: 'username', label: 'Username', value: m.username, placeholder: 'usually the mailbox address'},
+      {name: 'password', label: 'Password', type: 'password', value: '', full: true, hint: m.hasPassword ? 'A password is saved. Leave empty to keep it.' : 'The mailbox password. It is stored encrypted and never shown again.'},
+      {name: 'from_address', label: 'From address', type: 'email', value: m.fromAddress, placeholder: 'no-reply@leeroysystems.cloud'},
+      {name: 'from_name', label: 'From name', value: m.fromName || 'Leeroy MDMS'}
+    ], [{label: 'Save', run: async v => {
+      await api('PUT', '/api/admin/mail', Object.assign({}, v, {port: v.port ? +v.port : null}));
+      await refresh(); toast(v.host ? 'Email settings saved' : 'Email switched off');
+    }}]);
+  }
+  async function mailTest() {
+    try { const j = await api('POST', '/api/admin/mail/test'); toast('Test email sent to ' + j.sent); } catch (e) { toast(e.message, true); }
+  }
+
+  // ---- Assets > Bulk meters ----
+  const bulkOpt = () => D().bulkOptions || {roles: {}, sizes: [], types: [], statuses: [], accounts: []};
+  function bulkForm(m) {
+    const o = bulkOpt(), isNew = !m, today = new Date().toISOString().slice(0, 10);
+    const fields = [
+      {section: 'Meter'},
+      {name: 'meter_no', label: 'Meter number *', value: m ? m.meterNo : '', placeholder: 'e.g. BM-GAB-0142'},
+      {name: 'name', label: 'Name / location *', value: m ? m.name : '', placeholder: 'e.g. Block 8 reservoir outlet'},
+      {name: 'role', label: 'Role *', type: 'select', value: m ? m.role : 'dma_inlet', options: Object.entries(o.roles)},
+      {name: 'status', label: 'Status *', type: 'select', value: m ? m.status : 'pending', options: o.statuses.map(x => [x, x[0].toUpperCase() + x.slice(1)])},
+      {name: 'size', label: 'Size *', type: 'select', value: m ? m.size : 'DN100', options: o.sizes.map(x => [x, x])},
+      {name: 'meter_type', label: 'Meter type *', type: 'select', value: m ? m.meterType : 'Woltman', options: o.types.map(x => [x, x])},
+      {name: 'dev_eui', label: 'LoRaWAN DevEUI', value: m ? (m.devEui || '').toUpperCase() : '', placeholder: '16 hex characters, if it has a radio', full: true,
+        hint: 'Optional. With a DevEUI the meter links to its live data.'},
+      {section: 'Location and supply'},
+      {name: 'dma', label: 'DMA / zone', value: m ? m.dma : '', placeholder: 'e.g. DMA-08 Block 8'},
+      {name: 'suburb', label: 'Suburb', value: m ? m.suburb : '', placeholder: 'e.g. Block 8'},
+      {name: 'latitude', label: 'Latitude', value: m && m.lat != null ? m.lat : '', placeholder: '-24.6273'},
+      {name: 'longitude', label: 'Longitude', value: m && m.lng != null ? m.lng : '', placeholder: '25.9420'},
+      {name: 'installed_on', label: 'Installed on', type: 'date', value: m ? m.installedOn || '' : '', max: today},
+      {name: 'customer_account_id', label: 'Bulk customer account', type: 'select', value: m ? m.accountId || '' : '',
+        options: [['', 'None (utility-owned)']].concat(o.accounts.map(a => [a.id, a.name + ' · ' + a.accountNo]))},
+      {name: 'notes', label: 'Notes', type: 'textarea', value: m ? m.notes || '' : '', full: true, rows: 2}
+    ];
+    const actions = [{label: isNew ? 'Add bulk meter' : 'Save', run: async v => {
+      const body = Object.assign({}, v, {dev_eui: v.dev_eui.trim() || null, latitude: v.latitude === '' ? null : +v.latitude, longitude: v.longitude === '' ? null : +v.longitude,
+        installed_on: v.installed_on || null, customer_account_id: v.customer_account_id ? +v.customer_account_id : null});
+      await api(isNew ? 'POST' : 'PUT', isNew ? '/api/bulk-meters' : '/api/bulk-meters/' + m.id, body);
+      await refresh(); toast(isNew ? 'Bulk meter ' + v.meter_no + ' added' : 'Bulk meter saved');
+    }}];
+    if (isNew) actions.push({label: 'Import a list…', left: true, run: async () => { setTimeout(bulkImport, 0); }});
+    else actions.push({label: 'Delete', left: true, cls: 'bad', run: async () => {
+      if (!confirm('Remove bulk meter ' + m.meterNo + ' from the register?')) return true;
+      await api('DELETE', '/api/bulk-meters/' + m.id); await refresh(); toast('Bulk meter removed');
+    }});
+    dialog(isNew ? 'Add bulk meter' : 'Bulk meter ' + m.meterNo, fields, actions);
+  }
+  // several at once: meter no | name | size | type | role | DMA | DevEUI
+  function bulkImport() {
+    const o = bulkOpt(), roleKey = t => { t = (t || '').trim().toLowerCase(); return Object.keys(o.roles).find(k => k === t || o.roles[k].toLowerCase() === t) || ''; };
+    dialog('Import bulk meters', [
+      {name: 'rows', label: 'One meter per line', type: 'textarea', value: '', full: true, rows: 8,
+        hint: 'meter number | name | size | type | role | DMA | DevEUI (optional). Example: BM-GAB-0142 | Block 8 reservoir outlet | DN150 | Woltman | DMA inlet | DMA-08 | 004A7701240C1FC9. Roles: ' + Object.values(o.roles).join(', ') + '. Sizes ' + o.sizes[0] + '–' + o.sizes[o.sizes.length - 1] + '. Types: ' + o.types.join(', ') + '.'}
+    ], [{label: 'Import', run: async v => {
+      const meters = v.rows.split('\n').map(l => l.trim()).filter(Boolean).map((l, i) => {
+        const p = l.split(/\s*[|\t;]\s*/);
+        if (p.length < 5) throw new Error('Line ' + (i + 1) + ': give at least meter number, name, size, type and role.');
+        const role = roleKey(p[4]);
+        if (!role) throw new Error('Line ' + (i + 1) + ': unknown role "' + p[4] + '".');
+        return {meter_no: p[0], name: p[1], size: (p[2] || '').toUpperCase(), meter_type: o.types.find(t => t.toLowerCase() === (p[3] || '').toLowerCase()) || p[3],
+          role, dma: p[5] || null, dev_eui: p[6] || null, status: 'pending'};
+      });
+      if (!meters.length) throw new Error('Paste at least one line.');
+      const j = await api('POST', '/api/bulk-meters/import', {meters});
+      await refresh(); toast(j.created + (j.created === 1 ? ' bulk meter' : ' bulk meters') + ' imported');
+    }}]);
   }
 
   function signOut() {
@@ -203,5 +309,5 @@
     document.body.appendChild(f); f.submit();
   }
 
-  window.Mowana = {api, refresh, toast, userForm, roleForm, setLevel, setModule, accountForm, signOut};
+  window.Mowana = {api, refresh, toast, userForm, roleForm, setLevel, setModule, accountForm, signOut, myAccount, resetLink, mailForm, mailTest, bulkForm, bulkImport};
 })();

@@ -10,7 +10,7 @@ final class Catalog
 {
     /** Screen key => label, in navigation order. */
     public const SCREENS = [
-        'dash' => 'Dashboard', 'map' => 'Network map', 'reports' => 'Reports',
+        'dash' => 'Dashboard', 'map' => 'Network map', 'reports' => 'Reports', 'mdm' => 'Data pipeline',
         'network' => 'LoRaWAN', 'gateways' => 'Gateways', 'sites' => 'Sites',
         'domestic' => 'Domestic clients', 'business' => 'Business clients', 'gov' => 'Government',
         'meters' => 'Meters', 'bulk' => 'Bulk meters', 'portal' => 'Customer portal', 'settings' => 'Settings',
@@ -42,10 +42,10 @@ final class Catalog
         return [
             'admin' => ['Admin', 'Full access, including users, roles and modules.', [2, 2, 2, 2, 2, 2, 2, 2, 2, 2], $all],
             'ops' => ['Ops', 'Control room: network, meters and clients.', [2, 2, 1, 0, 2, 2, 2, 1, 0, 1], $staff],
-            'finance' => ['Finance', 'Sales, vending and revenue reporting.', [2, 2, 2, 2, 1, 0, 0, 0, 0, 1], ['dash', 'reports', 'domestic', 'business', 'gov', 'meters', 'portal']],
+            'finance' => ['Finance', 'Sales, vending and revenue reporting.', [2, 2, 2, 2, 1, 0, 0, 0, 0, 1], ['dash', 'reports', 'mdm', 'domestic', 'business', 'gov', 'meters', 'portal']],
             'vendor' => ['Vendor', 'Token sales at counters and agents.', [1, 0, 2, 0, 0, 0, 0, 0, 0, 0], ['dash', 'domestic', 'business', 'meters']],
-            'field' => ['Field', 'Technicians: commissioning and site work.', [1, 0, 0, 0, 0, 2, 1, 0, 0, 0], ['dash', 'map', 'network', 'gateways', 'sites', 'meters', 'bulk']],
-            'viewer' => ['Viewer', 'Read-only managers: dashboards and reports.', [1, 1, 0, 0, 0, 0, 0, 0, 0, 0], ['dash', 'map', 'reports', 'sites', 'bulk']],
+            'field' => ['Field', 'Technicians: commissioning and site work.', [1, 0, 0, 0, 0, 2, 1, 0, 0, 0], ['dash', 'mdm', 'map', 'network', 'gateways', 'sites', 'meters', 'bulk']],
+            'viewer' => ['Viewer', 'Read-only managers: dashboards and reports.', [1, 1, 0, 0, 0, 0, 0, 0, 0, 0], ['dash', 'map', 'reports', 'mdm', 'sites', 'bulk']],
             'customer' => ['Customer', 'Customer portal only: own meters, usage and purchases.', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ['portal']],
         ];
     }

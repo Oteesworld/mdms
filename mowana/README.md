@@ -16,7 +16,11 @@ GET requests only, so it shows the same live information without being able to c
 | Users | Settings › Users: invite, edit, suspend, delete, reset password (staff and customer logins) |
 | Roles & permissions | Settings › Roles & permissions: click a cell to change it (— / Limited / Full); new roles, rename, delete. Screens a role may open are in the same matrix |
 | Modules | Settings › Modules: switching a module off hides its screens and withdraws its capabilities for everyone (e.g. LoRaWAN network server hides LoRaWAN and Gateways; Customer portal signs customers out) |
-| Customer portal | Settings › Customer accounts: create an account, link live meters (DevEUI), add a portal login. Customers sign in at the same address and see only their own meters, with live data. Staff can open any account's portal from that tab |
+| Passwords | Everyone changes their own password from the key icon next to their name (bottom of the sidebar). "Forgot your password?" on the sign-in page emails a one-hour reset link once Settings › Email has an SMTP server; until then an admin opens the user in Settings › Users and clicks Reset link, which gives a link to pass on |
+| Email | Settings › Email: SMTP server, stored encrypted in the database (no redeploy needed), with a test-email button |
+| Client accounts | Clients › Domestic / Business / Government: the accounts stored in Mowana of that type, above the design sample list. Add a client, link live meters (DevEUI), add portal logins. Customers sign in at the same address and see only their own meters, with live data |
+| Bulk meters | Assets › Bulk meters: Add bulk meter form (meter number, role, size, type, DMA, DevEUI, location, bulk customer) or Import list (one per line). Needs full Commission a meter |
+| Data pipeline | Meter data › Data pipeline: the collect → store → validate → analyse → VEE → report → vending cycle, hourly reads and retention (design sample figures), plus today's real uplinks for the live meters |
 | Live data | `/api/gateways`, `/api/devices/{eui}[/consumption|battery|reports|valve]` are forwarded to the live API after a permission check; customers only reach their own meters |
 
 The seed loads the live app's roles (Admin, Ops, Finance, Vendor, Field, plus Viewer and Customer), its staff list,
@@ -64,6 +68,7 @@ php artisan test
 git show "origin/claude/zealous-planck-yrq4tv:project/Amplified IoT.dc.html" > "resources/frontend/Amplified IoT.dc.html"
 python3 tools/patch_frontend.py
 ```
+Mowana's own screens (data pipeline, client and bulk panels) are in `tools/frontend_extra.js`, which the script inserts.
 The patch script stops with an error if the live file changed where Mowana hooks in, rather than patching the wrong place.
 
 ## Layout
