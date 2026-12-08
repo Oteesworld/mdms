@@ -88,5 +88,10 @@ class DatabaseSeeder extends Seeder
             'name' => 'Leeroy Systems', 'kind' => 'business', 'relationship' => 'owner_occupier', 'phone' => '+267 72 266 469',
         ]);
         $leeroy->meters()->firstOrCreate(['dev_eui' => '004a7701240c2033'], ['label' => 'Office meter 1 · 0026230012', 'plot' => 'Gaborone office', 'link' => 'owner', 'can_vend' => true]);
+
+        // customer portal test logins (not in automated tests)
+        if (! app()->runningUnitTests()) {
+            $this->call(DemoPortalSeeder::class);
+        }
     }
 }
