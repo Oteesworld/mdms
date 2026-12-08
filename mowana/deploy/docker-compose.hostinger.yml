@@ -1,7 +1,7 @@
-# Mowana for Hostinger Docker Manager (project name: mowana). No checkout needed on the VPS:
-# the image is built from the mowana/ folder of this branch on GitHub. Environment comes from the
-# project's environment settings in Docker Manager (see deploy/.env.example).
-# Re-deploy after a push with Docker Manager > mowana > Update (or recreate the project).
+# Mowana for Hostinger Docker Manager (project name: mowana). Docker Manager does not build images, so,
+# like the live stack, the container starts from a stock image and fetches the code of MOWANA_GIT_BRANCH
+# from GitHub at every start. Environment comes from the project's settings in Docker Manager
+# (see deploy/.env.example). To deploy a new push: Docker Manager > mowana > Restart.
 services:
   mowana-db:
     image: postgres:16-alpine
@@ -20,8 +20,17 @@ services:
       retries: 20
 
   mowana:
-    build: https://github.com/Oteesworld/mdms.git#claude/optimistic-albattani-8y01dv:mowana
-    image: mowana-app:latest
+    image: dunglas/frankenphp:1-php8.3-alpine
+    command:
+      - sh
+      - -c
+      - >-
+        apk add --no-cache git >/dev/null &&
+        install-php-extensions pdo_pgsql opcache @composer >/dev/null &&
+        rm -rf /tmp/repo /app && git clone --depth 1 -b "${MOWANA_GIT_BRANCH:-claude/optimistic-albattani-8y01dv}" https://github.com/Oteesworld/mdms.git /tmp/repo &&
+        mv /tmp/repo/mowana /app && cd /app &&
+        composer install --no-dev --optimize-autoloader --no-interaction --no-progress &&
+        exec sh deploy/entrypoint.sh
     restart: unless-stopped
     depends_on:
       mowana-db:
