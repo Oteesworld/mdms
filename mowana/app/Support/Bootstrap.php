@@ -4,6 +4,8 @@ namespace App\Support;
 
 use App\Models\BulkMeter;
 use App\Models\CustomerAccount;
+use App\Models\Meter;
+use App\Support\ChirpStack\Client as ChirpStack;
 use App\Models\Module;
 use App\Models\Permission;
 use App\Models\Role;
@@ -32,6 +34,7 @@ final class Bootstrap
             $out['roles'] = Role::with('permissions')->withCount('users')->orderBy('sort')->orderBy('id')->get()->map(fn ($r) => self::role($r))->all();
             $out['permissions'] = Permission::orderBy('sort')->get(['key', 'label', 'group'])->all();
             $out['mail'] = MailSettings::public();
+            $out['chirpstack'] = ChirpStack::public();
         }
         if (($levels['customers.manage'] ?? 0) > 0) {
             $out['accounts'] = CustomerAccount::with(['meters', 'users'])->orderBy('name')->get()->map(fn ($a) => self::account($a, true))->all();
@@ -44,6 +47,11 @@ final class Bootstrap
             $withLogins = ($levels['customers.manage'] ?? 0) > 0;
             $out['clients'] = CustomerAccount::with(['meters', 'users'])->whereIn('kind', $kinds)->orderBy('name')->get()->map(fn ($a) => self::account($a, $withLogins))->all();
         }
+        // meters added in Mowana: staff who can open a meter or map screen see them (they are also live ChirpStack devices)
+        if (! $user->isCustomer() && collect(['meters', 'mdm', 'map', 'dash'])->contains(fn ($s) => ($levels['screen.'.$s] ?? 0) > 0)) {
+            $out['meters'] = Meter::with('customerAccount')->latest()->get()->map(fn ($m) => self::meter($m))->all();
+        }
+        $out['csReady'] = ChirpStack::configured();
         if (($levels['screen.bulk'] ?? 0) > 0) {
             $out['bulkMeters'] = BulkMeter::with('customerAccount')->orderBy('meter_no')->get()->map(fn ($m) => self::bulkMeter($m))->all();
             $out['bulkOptions'] = ['roles' => BulkMeter::ROLES, 'sizes' => BulkMeter::SIZES, 'types' => BulkMeter::TYPES, 'statuses' => BulkMeter::STATUSES,
@@ -53,6 +61,17 @@ final class Bootstrap
         return $out;
     }
 
+    public static function meter(Meter $m): array
+    {
+        return [
+            'id' => $m->id, 'serial' => $m->serial, 'stsNo' => $m->sts_no, 'meterClass' => $m->meter_class, 'size' => $m->size, 'model' => $m->model,
+            'tariff' => $m->tariff, 'devEui' => $m->dev_eui, 'deviceClass' => $m->device_class, 'profile' => $m->cs_device_profile,
+            'account' => $m->customerAccount ? $m->customerAccount->name.' · '.$m->customerAccount->account_no : null,
+            'suburb' => $m->suburb, 'gatewayId' => $m->gateway_id, 'lat' => $m->latitude, 'lng' => $m->longitude,
+            'technician' => $m->technician, 'installedOn' => optional($m->installed_on)->toDateString(), 'addedAt' => $m->created_at->toIso8601String(),
+        ];
+    }
+
     public static function bulkMeter(BulkMeter $m): array
     {
         return [
@@ -60,7 +79,7 @@ final class Bootstrap
             'roleLabel' => BulkMeter::ROLES[$m->role] ?? $m->role, 'dma' => $m->dma, 'suburb' => $m->suburb, 'size' => $m->size,
             'meterType' => $m->meter_type, 'lat' => $m->latitude, 'lng' => $m->longitude, 'installedOn' => optional($m->installed_on)->toDateString(),
             'accountId' => $m->customer_account_id, 'account' => $m->customerAccount ? $m->customerAccount->name.' · '.$m->customerAccount->account_no : null,
-            'status' => $m->status, 'notes' => $m->notes,
+            'status' => $m->status, 'notes' => $m->notes, 'profile' => $m->cs_device_profile,
         ];
     }
 

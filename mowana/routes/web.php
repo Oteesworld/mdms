@@ -9,6 +9,8 @@ use App\Http\Controllers\AppController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BulkMeterController;
 use App\Http\Controllers\LiveController;
+use App\Http\Controllers\MeterController;
+use App\Http\Controllers\NetworkController;
 use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\PortalController;
 use Illuminate\Support\Facades\Route;
@@ -33,6 +35,12 @@ Route::middleware(['auth', 'track'])->group(function () {
         Route::get('/portal', [PortalController::class, 'show']);
         Route::put('/me/password', [PasswordController::class, 'change'])->middleware('throttle:10,1');
 
+        // ChirpStack: form options, new gateways, new meters (each creates a device)
+        Route::get('/chirpstack/options', [NetworkController::class, 'options']);
+        Route::get('/chirpstack/changes', [NetworkController::class, 'changes'])->middleware('perm:gateways.manage');
+        Route::post('/gateways', [NetworkController::class, 'storeGateway'])->middleware(['perm:screen.gateways', 'perm:gateways.manage,2', 'throttle:30,1']);
+        Route::post('/meters', [MeterController::class, 'store'])->middleware(['perm:screen.meters', 'perm:meter.commission,2', 'throttle:60,1']);
+
         // Assets > Bulk meters
         Route::get('/bulk-meters', [BulkMeterController::class, 'index'])->middleware('perm:screen.bulk');
         Route::middleware(['perm:screen.bulk', 'perm:meter.commission,2'])->group(function () {
@@ -54,6 +62,8 @@ Route::middleware(['auth', 'track'])->group(function () {
                 Route::put('/users/{user}', [UserController::class, 'update']);
                 Route::post('/users/{user}/reset-link', [UserController::class, 'resetLink'])->middleware('throttle:20,1');
                 Route::put('/mail', [MailController::class, 'update']);
+                Route::put('/chirpstack', [NetworkController::class, 'updateSettings']);
+                Route::post('/chirpstack/test', [NetworkController::class, 'test'])->middleware('throttle:10,1');
                 Route::post('/mail/test', [MailController::class, 'test'])->middleware('throttle:5,1');
                 Route::delete('/users/{user}', [UserController::class, 'destroy']);
                 Route::post('/roles', [RoleController::class, 'store']);

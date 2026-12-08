@@ -292,17 +292,18 @@
 <div style="background:#fff;border:1px solid #E0E3E7;border-radius:8px;overflow:hidden;position:sticky;top:66px;max-height:calc(100vh - 96px);display:flex;flex-direction:column">
 <div style="padding:12px 14px;border-bottom:1px solid #ECEEF1;display:flex;align-items:flex-start;gap:10px">
 <div style="width:34px;height:34px;flex:none;border-radius:7px;background:#EBF1F8;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;color:#00468C">+</div>
-<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;letter-spacing:-.1px">Add meter</div><div style="font-size:10.5px;color:#767E89">Commission a LoRaWAN meter and link it to a client</div></div>
+<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;letter-spacing:-.1px">Add meter</div><div style="font-size:10.5px;color:#767E89">Registers the meter and creates its device in ChirpStack</div></div>
 <span onClick="{{ mf.close }}" style="font-size:11px;color:#767E89;cursor:pointer">✕</span>
 </div>
 <div style="overflow-y:auto;flex:1">
 <sc-if value="{{ mf.done }}" hint-placeholder-val="{{ false }}">
 <div style="margin:12px 14px 0;padding:10px 12px;border:1px solid #BFDCC9;background:#F0F8F3;border-radius:6px">
 <div style="font-size:12px;font-weight:600;color:#1C6B3D">{{ mf.done }} added</div>
-<div style="font-size:11px;color:#2B5A3D;margin-top:2px">Shows as Pending until its first uplink arrives.</div>
+<div style="font-size:11px;color:#2B5A3D;margin-top:2px">Created in ChirpStack. It shows as never seen until it joins the network.</div>
 <span onClick="{{ mf.reset }}" style="display:inline-block;margin-top:6px;font-size:11px;font-weight:600;color:#00468C;cursor:pointer">Add another</span>
 </div>
 </sc-if>
+<sc-if value="{{ mf.note }}" hint-placeholder-val="{{ false }}"><div style="margin:12px 14px 0;padding:8px 12px;border:1px solid #EFDDB8;background:#FAF0DC;border-radius:6px;font-size:11.5px;color:#965A00">{{ mf.note }}</div></sc-if>
 <sc-if value="{{ mf.errCount }}" hint-placeholder-val="{{ false }}">
 <div style="margin:12px 14px 0;padding:8px 12px;border:1px solid #F0C4C0;background:#FDF3F2;border-radius:6px;font-size:11.5px;color:#8E1F18">{{ mf.errCount }} to fix before saving.</div>
 </sc-if>
@@ -335,7 +336,7 @@
 </sc-for>
 </div>
 <div style="padding:10px 14px;border-top:1px solid #ECEEF1;display:flex;gap:7px;background:#FAFBFC">
-<div onClick="{{ mf.submit }}" style="flex:1;padding:8px;border-radius:6px;background:#00468C;color:#fff;font-size:11.5px;font-weight:600;text-align:center;cursor:pointer" style-hover="background:#003A75">Save meter</div>
+<div onClick="{{ mf.submit }}" style="flex:1;padding:8px;border-radius:6px;background:#00468C;color:#fff;font-size:11.5px;font-weight:600;text-align:center;cursor:pointer" style-hover="background:#003A75">{{ mf.saveLabel }}</div>
 <div onClick="{{ mf.close }}" style="padding:8px 12px;border-radius:6px;border:1px solid #E0E3E7;background:#fff;color:#49515C;font-size:11.5px;font-weight:600;cursor:pointer">Cancel</div>
 </div>
 </div>
@@ -969,13 +970,13 @@ class Component extends DCLogic {
     }
     if (s === 'settings') {
       const D = MW(), manage = mwCan('users.manage'), edit = mwCan('users.manage', 2), accts = mwCan('customers.manage'), editAcct = mwCan('customers.manage', 2);
-      const tabs = [manage && 'Users', manage && 'Roles & permissions', manage && 'Modules', manage && 'Email'].filter(Boolean);
+      const tabs = [manage && 'Users', manage && 'Roles & permissions', manage && 'Modules', manage && 'Email', manage && 'ChirpStack'].filter(Boolean);
       const cur = tabs.indexOf(st.setTab) >= 0 ? st.setTab : tabs[0];
       const tab = t => ({label: t, go: () => this.setState({setTab: t}), weight: cur === t ? 600 : 500, bg: cur === t ? '#00468C' : '#fff', color: cur === t ? '#fff' : '#49515C', border: cur === t ? '#00468C' : '#E0E3E7'});
       out.setTabs = tabs.map(tab);
       out.setNote = tabs.length ? 'Changes are saved immediately' : 'You do not have access to any settings.';
-      out.setIsUsers = cur === 'Users'; out.setIsRoles = cur === 'Roles & permissions'; out.setIsModules = cur === 'Modules'; out.setIsAccounts = false; out.setIsMail = cur === 'Email';
-      out.mailPage = cur === 'Email' ? mwMailCard(edit) : null;
+      out.setIsUsers = cur === 'Users'; out.setIsRoles = cur === 'Roles & permissions'; out.setIsModules = cur === 'Modules'; out.setIsAccounts = false; out.setIsMail = cur === 'Email' || cur === 'ChirpStack';
+      out.mailPage = cur === 'Email' ? mwMailCard(edit) : cur === 'ChirpStack' ? mwCsCard(edit) : null;
       out.canEditUsers = edit; out.canEditAccounts = editAcct;
       const M = window.Mowana || {};
       const staff = D.users || []; // staff and customer portal logins
@@ -1055,7 +1056,7 @@ class Component extends DCLogic {
 
     if (s === 'mdm') { out.mp = renderPipeline(this); return out; }
     if (s === 'gateways') {
-      out.gwPage = renderGatewaysPage(this);
+      out.gwPage = st.gwSel ? renderGatewaysPage(this) : React.createElement('div', null, mwGwBar(this), renderGatewaysPage(this));
       if (st.gwSel) { out.crumb = 'Network · Gateways'; out.title = 'Gateway details'; }
       return out;
     }
@@ -1073,7 +1074,7 @@ class Component extends DCLogic {
     }
     const cfg = TABLES[s];
     if (!cfg) return out;
-    out.mwTop = s === 'bulk' ? mwBulkPanel(this) : ['domestic', 'business', 'gov'].indexOf(s) >= 0 ? mwClientsPanel(this, s) : null;
+    out.mwTop = s === 'meters' ? mwMetersPanel(this) : s === 'bulk' ? mwBulkPanel(this) : ['domestic', 'business', 'gov'].indexOf(s) >= 0 ? mwClientsPanel(this, s) : null;
     out.isTable = true;
     let rows = cfg.rows(b, txt);
     const sel = st.rowSel;
@@ -1089,7 +1090,7 @@ class Component extends DCLogic {
     }
     out.tbl = {
       name: cfg.name, stats: cfg.stats, cols: mfOpen ? '1fr 370px' : cfg.kyc && sel ? '1fr 340px' : '1fr',
-      add: isM ? () => this.setState({addMeter: true, mfDone: null}) : false,
+      add: isM && mwCan('meter.commission', 2) ? () => { mwCsLoad(this); this.setState({addMeter: true, mfDone: null, mfSrv: null}); } : false,
       chips: cfg.chips.map((c, i) => {
         const on = (st.chip || {})[s] === undefined ? i === 0 : (st.chip || {})[s] === i;
         return {label: c, go: () => this.setState(x => ({chip: {...(x.chip || {}), [s]: i}})), weight: on ? 600 : 500, bg: on ? '#EBF1F8' : '#fff', color: on ? '#00468C' : '#767E89', border: on ? '#B8CFE8' : '#E0E3E7'};
@@ -1099,10 +1100,11 @@ class Component extends DCLogic {
       count: isM && added.length ? N(50412 + added.length) + ' meters' : cfg.count, pageInfo: cfg.pageInfo
     };
     if (mfOpen) {
-      const v = Object.assign({}, MF_DEFAULT, st.mf || {}), tried = st.mfTried;
+      const v = Object.assign({}, MF_DEFAULT, st.mf || {}), tried = st.mfTried, csO = mwCs();
+      if (!v.app && csO.applications) { const d = csO.applications.find(a => a.id === csO.defaultApplication) || (csO.applications.length === 1 && csO.applications[0]); if (d) v.app = d.name; }
       const existing = rows.map(r => String(r[0].v).toUpperCase());
-      const errs = mfErrors(v, existing);
-      const set = (k, val) => this.setState(x => ({mf: Object.assign({}, MF_DEFAULT, x.mf || {}, {[k]: val}), mfDone: null}));
+      const errs = Object.assign(mfErrors(v, existing), st.mfSrv || {});
+      const set = (k, val) => this.setState(x => ({mf: Object.assign({}, MF_DEFAULT, x.mf || {}, {[k]: val}), mfDone: null, mfSrv: null}));
       out.mf = {
         done: st.mfDone || false,
         errCount: tried && Object.keys(errs).length ? (Object.keys(errs).length === 1 ? '1 field' : Object.keys(errs).length + ' fields') : false,
@@ -1114,12 +1116,14 @@ class Component extends DCLogic {
             segs: (f.opts || []).map(o => ({label: o, go: () => set(f.k, o), weight: val === o ? 600 : 500, bg: val === o ? '#00468C' : 'transparent', color: val === o ? '#fff' : '#49515C'})),
             info: err || f.hint || false, infoTone: err ? '#B3261E' : '#767E89'};
         })})),
-        close: () => this.setState({addMeter: false, mfTried: false, mfDone: null}),
+        saveLabel: st.mfBusy ? 'Adding to ChirpStack…' : 'Save and add to ChirpStack',
+        note: csO.status === 'loading' ? 'Loading device profiles from ChirpStack…' : csO.status === 'error' ? csO.error : false,
+        close: () => this.setState({addMeter: false, mfTried: false, mfDone: null, mfSrv: null}),
         reset: () => this.setState({mf: {}, mfTried: false, mfDone: null}),
         submit: () => {
           if (Object.keys(errs).length) { this.setState({mfTried: true}); return; }
-          const m = {serial: String(v.serial).toUpperCase(), deveui: String(v.deveui).toUpperCase(), mclass: v.mclass, size: v.size, client: v.client, suburb: v.suburb, gw: v.gw, lat: v.lat, lng: v.lng};
-          this.setState(x => ({newMeters: [m].concat(x.newMeters || []), mf: {}, mfTried: false, mfDone: m.serial}));
+          if (st.mfBusy) return;
+          mwSubmitMeter(this, v);
         }
       };
     }
@@ -1791,6 +1795,70 @@ function mwBulkPanel(self) {
   return card('Registered bulk meters · ' + rows.length, ICON.bulk, e('span', {style: {display: 'flex', alignItems: 'center', gap: 8}},
     e('span', {style: {fontSize: 11, color: MPC.mute, marginRight: 2}}, 'Stored in Mowana · the list below is the design sample'),
     edit ? btn('Import list', () => M.bulkImport && M.bulkImport()) : null, edit ? btn('+ Add bulk meter', () => M.bulkForm && M.bulkForm(null), true) : null), body);
+}
+
+// MOWANA: ChirpStack in the add forms. Options (device profiles, applications, gateways) come from /api/chirpstack/options.
+const mwCs = () => window.__mwCs || {};
+const mwCsLoad = self => { if (window.Mowana && !(window.__mwCs && window.__mwCs.status === 'ok')) window.Mowana.csOptions().then(() => self.setState({mwv: Date.now()})); };
+const mwProfiles = () => { const ps = mwCs().profiles || [], seen = {};
+  ps.forEach(p => { const l = window.Mowana.profLabel(p); seen[l] = (seen[l] || 0) + 1; });
+  return ps.map(p => { const l = window.Mowana.profLabel(p); return {p, label: seen[l] > 1 ? l + ' · ' + p.id.slice(0, 8) : l}; }); };
+const mwAcctLabel = a => a.name + ' · ' + a.accountNo;
+const mwGwLabel = g => (g.name || 'Gateway') + ' · ' + g.id.toUpperCase();
+const MW_SRV = {serial: 'serial', sts_no: 'sts', meter_class: 'mclass', size: 'size', tariff: 'tariff', dev_eui: 'deveui', join_eui: 'joineui', app_key: 'appkey',
+  device_class: 'dclass', cs_device_profile_id: 'profile', cs_application_id: 'app', customer_account_id: 'client', suburb: 'suburb', gateway_id: 'gw',
+  latitude: 'lat', longitude: 'lng', technician: 'tech', installed_on: 'idate'};
+function mwSubmitMeter(self, v) {
+  const cs = mwCs(), prof = mwProfiles().find(x => x.label === v.profile), app = (cs.applications || []).find(a => a.name === v.app),
+    acct = (MW().clients || []).find(a => mwAcctLabel(a) === v.client), gw = (cs.gateways || []).find(g => mwGwLabel(g) === v.gw);
+  const body = {serial: v.serial, sts_no: v.sts, meter_class: v.mclass, size: v.size, model: v.model || null, tariff: v.tariff, dev_eui: v.deveui, join_eui: v.joineui,
+    app_key: v.appkey, device_class: v.dclass, cs_device_profile_id: prof ? prof.p.id : null, cs_application_id: app ? app.id : null,
+    customer_account_id: acct ? acct.id : null, suburb: v.suburb || null, gateway_id: gw ? gw.id : null, latitude: +v.lat, longitude: +v.lng,
+    technician: v.tech || null, installed_on: v.idate || null};
+  self.setState({mfBusy: true});
+  window.Mowana.api('POST', '/api/meters', body).then(() => window.Mowana.refresh())
+    .then(() => self.setState({mf: {}, mfTried: false, mfBusy: false, mfSrv: null, mfDone: String(v.serial).toUpperCase()}))
+    .catch(e => { const se = {}; Object.keys(e.errors || {}).forEach(k => { se[MW_SRV[k] || 'deveui'] = e.errors[k][0]; });
+      self.setState({mfBusy: false, mfTried: true, mfSrv: se}); window.Mowana.toast(e.message, true); });
+}
+
+// MOWANA: Assets > Meters: meters added from Mowana (each is a ChirpStack device)
+function mwMetersPanel(self) {
+  const rows = MW().meters || [];
+  if (!rows.length) return null;
+  const e = React.createElement, {card, th, td} = mpKit();
+  const link = (t, go) => e('span', {onClick: go, style: {color: MPC.blue, fontWeight: 600, cursor: 'pointer'}}, t);
+  return card('Meters added from Mowana · ' + rows.length, ICON.meters, e('span', {style: {fontSize: 11, color: MPC.mute}}, 'Registered in ChirpStack · open one for its live state'),
+    e('div', {style: {overflowX: 'auto', margin: '-12px -14px'}}, e('table', {style: {width: '100%', borderCollapse: 'collapse'}},
+      e('thead', null, e('tr', null, th('Serial'), th('DevEUI'), th('Device profile'), th('Class · size'), th('Client'), th('Suburb'), th('Added'), th('', 'right'))),
+      e('tbody', null, rows.map(m => e('tr', {key: m.id},
+        td(m.serial, {mono: true, bold: true}), td(m.devEui.toUpperCase(), {mono: true, color: MPC.mute}), td(m.profile || '—', {color: MPC.ink2}),
+        td(m.meterClass + ' · ' + m.size + ' · class ' + m.deviceClass, {color: MPC.ink2}), td(m.account || '—'), td(m.suburb || '—', {color: MPC.mute}),
+        td(new Date(m.addedAt).toLocaleDateString('en-GB'), {color: MPC.mute}), td(link('Live data', () => openLiveMeter(self, m.devEui)), {align: 'right'})))))));
+}
+
+// MOWANA: Network > Gateways: add a gateway to ChirpStack
+function mwGwBar(self) {
+  if (!mwCan('gateways.manage', 2)) return null;
+  const e = React.createElement, ready = MW().csReady;
+  return e('div', {style: {display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8, padding: '9px 12px', marginBottom: 10}},
+    e('span', {style: {fontSize: 12, color: MPC.ink2, flex: 1}}, ready ? 'New gateways are created in ChirpStack and appear in this list.' : 'Connect ChirpStack in Settings › ChirpStack to add gateways from here.'),
+    ready ? e('span', {onClick: () => window.Mowana.gatewayForm(() => { gwLoadList(self, true); setTimeout(() => gwLoadList(self, true), 16000); }),
+      style: {padding: '6px 12px', borderRadius: 6, background: MPC.blue, color: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap'}}, '+ Add gateway') : null);
+}
+
+// MOWANA: Settings > ChirpStack card
+function mwCsCard(edit) {
+  const e = React.createElement, {card, kv, pill} = mpKit(), c = MW().chirpstack || {}, M = window.Mowana || {};
+  const btn = (t, go, pri) => e('span', {onClick: go, style: {padding: '6px 12px', borderRadius: 6, background: pri ? MPC.blue : '#fff', color: pri ? '#fff' : MPC.blue, border: '1px solid ' + (pri ? MPC.blue : '#B8CFE8'), fontSize: 11.5, fontWeight: 600, cursor: 'pointer'}}, t);
+  return card('ChirpStack network server', MP_IC.signal, c.configured ? pill('Connected', MPC.okText, MPC.okBg) : pill('Not connected', MPC.warnText, MPC.warnBg),
+    e('div', null,
+      e('div', {style: {fontSize: 11.5, color: MPC.ink2, lineHeight: 1.5, marginBottom: 12}}, 'Mowana adds gateways (Network › Gateways) and meters (Assets › Meters, Bulk meters) to this ChirpStack. It only creates new gateways and devices; it never changes or deletes existing ones. Live readings keep coming from the live MDMS.'),
+      e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 14}},
+        kv('Server', (c.url || '—').replace('https://', '')), kv('API key', c.hasToken ? 'Saved (hidden)' : 'Not set', {color: c.hasToken ? MPC.ink : MPC.warnText}),
+        kv('Tenant ID', c.tenantId || 'Not set', {mono: true}), kv('Default application', c.applicationId || 'None', {mono: true})),
+      edit ? e('div', {style: {display: 'flex', gap: 8, flexWrap: 'wrap'}}, btn(c.configured ? 'Change connection' : 'Connect ChirpStack', () => M.csForm && M.csForm(), true),
+        c.configured ? btn('Test connection', () => M.csTest && M.csTest()) : null, btn('Changes made from Mowana', () => M.csChanges && M.csChanges())) : null), {maxWidth: 760});
 }
 
 // MOWANA: Settings > Email card
@@ -2834,16 +2902,18 @@ const MF_SECTIONS = () => [
   {title: 'LoRaWAN identity', fields: [
     {k: 'deveui', label: 'DevEUI', kind: 'text', req: 1, rx: 'hex16', ph: 'A840419B2C7D1F06', mono: 1, span: '1 / -1'},
     {k: 'joineui', label: 'JoinEUI', kind: 'text', req: 1, rx: 'hex16', ph: '70B3D57ED0000000', mono: 1, span: '1 / -1'},
-    {k: 'appkey', label: 'AppKey', kind: 'text', req: 1, rx: 'hex32', type: 'password', mono: 1, span: '1 / -1', hint: 'Stored in the vault, never shown again.'},
-    {k: 'dclass', label: 'Device class', kind: 'seg', req: 1, opts: ['A', 'C']}]},
+    {k: 'appkey', label: 'AppKey', kind: 'text', req: 1, rx: 'hex32', type: 'password', mono: 1, span: '1 / -1', hint: 'Sent to ChirpStack only; Mowana does not keep it.'},
+    {k: 'dclass', label: 'Device class', kind: 'seg', req: 1, opts: ['A', 'C']},
+    {k: 'profile', label: 'Device profile (ChirpStack)', kind: 'select', req: 1, opts: mwProfiles().map(x => x.label), span: '1 / -1', hint: 'Required. The device is created in ChirpStack with this profile.'},
+    {k: 'app', label: 'ChirpStack application', kind: 'select', req: 1, opts: (mwCs().applications || []).map(a => a.name), span: '1 / -1'}]},
   {title: 'Assignment & location', fields: [
-    {k: 'client', label: 'Client', kind: 'select', req: 1, opts: CLIENT_NAMES, span: '1 / -1'},
+    {k: 'client', label: 'Client account', kind: 'select', opts: (MW().clients || []).map(mwAcctLabel), span: '1 / -1', hint: 'Optional. Links the meter to the client’s portal.'},
     {k: 'suburb', label: 'Suburb', kind: 'select', req: 1, opts: SUBS_SHORT},
-    {k: 'gw', label: 'Gateway', kind: 'select', req: 1, opts: GW.map(g => g.id)},
+    {k: 'gw', label: 'Serving gateway', kind: 'select', opts: (mwCs().gateways || []).map(mwGwLabel)},
     {k: 'lat', label: 'Latitude', kind: 'text', req: 1, rx: 'lat', ph: '-24.6273', mono: 1},
     {k: 'lng', label: 'Longitude', kind: 'text', req: 1, rx: 'lng', ph: '25.9420', mono: 1}]},
   {title: 'Installation', fields: [
-    {k: 'tech', label: 'Technician', kind: 'select', req: 1, opts: ['Kabelo Moloi', 'Amogelang Dube']},
+    {k: 'tech', label: 'Technician', kind: 'text', ph: 'Name'},
     {k: 'idate', label: 'Installed on', kind: 'text', req: 1, type: 'date'}]}
 ];
 const mfErrors = (v, existing) => {

@@ -123,3 +123,67 @@ function mwBulkPanel(self) {
     edit ? btn('Import list', () => M.bulkImport && M.bulkImport()) : null, edit ? btn('+ Add bulk meter', () => M.bulkForm && M.bulkForm(null), true) : null), body);
 }
 
+// MOWANA: ChirpStack in the add forms. Options (device profiles, applications, gateways) come from /api/chirpstack/options.
+const mwCs = () => window.__mwCs || {};
+const mwCsLoad = self => { if (window.Mowana && !(window.__mwCs && window.__mwCs.status === 'ok')) window.Mowana.csOptions().then(() => self.setState({mwv: Date.now()})); };
+const mwProfiles = () => { const ps = mwCs().profiles || [], seen = {};
+  ps.forEach(p => { const l = window.Mowana.profLabel(p); seen[l] = (seen[l] || 0) + 1; });
+  return ps.map(p => { const l = window.Mowana.profLabel(p); return {p, label: seen[l] > 1 ? l + ' · ' + p.id.slice(0, 8) : l}; }); };
+const mwAcctLabel = a => a.name + ' · ' + a.accountNo;
+const mwGwLabel = g => (g.name || 'Gateway') + ' · ' + g.id.toUpperCase();
+const MW_SRV = {serial: 'serial', sts_no: 'sts', meter_class: 'mclass', size: 'size', tariff: 'tariff', dev_eui: 'deveui', join_eui: 'joineui', app_key: 'appkey',
+  device_class: 'dclass', cs_device_profile_id: 'profile', cs_application_id: 'app', customer_account_id: 'client', suburb: 'suburb', gateway_id: 'gw',
+  latitude: 'lat', longitude: 'lng', technician: 'tech', installed_on: 'idate'};
+function mwSubmitMeter(self, v) {
+  const cs = mwCs(), prof = mwProfiles().find(x => x.label === v.profile), app = (cs.applications || []).find(a => a.name === v.app),
+    acct = (MW().clients || []).find(a => mwAcctLabel(a) === v.client), gw = (cs.gateways || []).find(g => mwGwLabel(g) === v.gw);
+  const body = {serial: v.serial, sts_no: v.sts, meter_class: v.mclass, size: v.size, model: v.model || null, tariff: v.tariff, dev_eui: v.deveui, join_eui: v.joineui,
+    app_key: v.appkey, device_class: v.dclass, cs_device_profile_id: prof ? prof.p.id : null, cs_application_id: app ? app.id : null,
+    customer_account_id: acct ? acct.id : null, suburb: v.suburb || null, gateway_id: gw ? gw.id : null, latitude: +v.lat, longitude: +v.lng,
+    technician: v.tech || null, installed_on: v.idate || null};
+  self.setState({mfBusy: true});
+  window.Mowana.api('POST', '/api/meters', body).then(() => window.Mowana.refresh())
+    .then(() => self.setState({mf: {}, mfTried: false, mfBusy: false, mfSrv: null, mfDone: String(v.serial).toUpperCase()}))
+    .catch(e => { const se = {}; Object.keys(e.errors || {}).forEach(k => { se[MW_SRV[k] || 'deveui'] = e.errors[k][0]; });
+      self.setState({mfBusy: false, mfTried: true, mfSrv: se}); window.Mowana.toast(e.message, true); });
+}
+
+// MOWANA: Assets > Meters: meters added from Mowana (each is a ChirpStack device)
+function mwMetersPanel(self) {
+  const rows = MW().meters || [];
+  if (!rows.length) return null;
+  const e = React.createElement, {card, th, td} = mpKit();
+  const link = (t, go) => e('span', {onClick: go, style: {color: MPC.blue, fontWeight: 600, cursor: 'pointer'}}, t);
+  return card('Meters added from Mowana · ' + rows.length, ICON.meters, e('span', {style: {fontSize: 11, color: MPC.mute}}, 'Registered in ChirpStack · open one for its live state'),
+    e('div', {style: {overflowX: 'auto', margin: '-12px -14px'}}, e('table', {style: {width: '100%', borderCollapse: 'collapse'}},
+      e('thead', null, e('tr', null, th('Serial'), th('DevEUI'), th('Device profile'), th('Class · size'), th('Client'), th('Suburb'), th('Added'), th('', 'right'))),
+      e('tbody', null, rows.map(m => e('tr', {key: m.id},
+        td(m.serial, {mono: true, bold: true}), td(m.devEui.toUpperCase(), {mono: true, color: MPC.mute}), td(m.profile || '—', {color: MPC.ink2}),
+        td(m.meterClass + ' · ' + m.size + ' · class ' + m.deviceClass, {color: MPC.ink2}), td(m.account || '—'), td(m.suburb || '—', {color: MPC.mute}),
+        td(new Date(m.addedAt).toLocaleDateString('en-GB'), {color: MPC.mute}), td(link('Live data', () => openLiveMeter(self, m.devEui)), {align: 'right'})))))));
+}
+
+// MOWANA: Network > Gateways: add a gateway to ChirpStack
+function mwGwBar(self) {
+  if (!mwCan('gateways.manage', 2)) return null;
+  const e = React.createElement, ready = MW().csReady;
+  return e('div', {style: {display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8, padding: '9px 12px', marginBottom: 10}},
+    e('span', {style: {fontSize: 12, color: MPC.ink2, flex: 1}}, ready ? 'New gateways are created in ChirpStack and appear in this list.' : 'Connect ChirpStack in Settings › ChirpStack to add gateways from here.'),
+    ready ? e('span', {onClick: () => window.Mowana.gatewayForm(() => { gwLoadList(self, true); setTimeout(() => gwLoadList(self, true), 16000); }),
+      style: {padding: '6px 12px', borderRadius: 6, background: MPC.blue, color: '#fff', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap'}}, '+ Add gateway') : null);
+}
+
+// MOWANA: Settings > ChirpStack card
+function mwCsCard(edit) {
+  const e = React.createElement, {card, kv, pill} = mpKit(), c = MW().chirpstack || {}, M = window.Mowana || {};
+  const btn = (t, go, pri) => e('span', {onClick: go, style: {padding: '6px 12px', borderRadius: 6, background: pri ? MPC.blue : '#fff', color: pri ? '#fff' : MPC.blue, border: '1px solid ' + (pri ? MPC.blue : '#B8CFE8'), fontSize: 11.5, fontWeight: 600, cursor: 'pointer'}}, t);
+  return card('ChirpStack network server', MP_IC.signal, c.configured ? pill('Connected', MPC.okText, MPC.okBg) : pill('Not connected', MPC.warnText, MPC.warnBg),
+    e('div', null,
+      e('div', {style: {fontSize: 11.5, color: MPC.ink2, lineHeight: 1.5, marginBottom: 12}}, 'Mowana adds gateways (Network › Gateways) and meters (Assets › Meters, Bulk meters) to this ChirpStack. It only creates new gateways and devices; it never changes or deletes existing ones. Live readings keep coming from the live MDMS.'),
+      e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 14}},
+        kv('Server', (c.url || '—').replace('https://', '')), kv('API key', c.hasToken ? 'Saved (hidden)' : 'Not set', {color: c.hasToken ? MPC.ink : MPC.warnText}),
+        kv('Tenant ID', c.tenantId || 'Not set', {mono: true}), kv('Default application', c.applicationId || 'None', {mono: true})),
+      edit ? e('div', {style: {display: 'flex', gap: 8, flexWrap: 'wrap'}}, btn(c.configured ? 'Change connection' : 'Connect ChirpStack', () => M.csForm && M.csForm(), true),
+        c.configured ? btn('Test connection', () => M.csTest && M.csTest()) : null, btn('Changes made from Mowana', () => M.csChanges && M.csChanges())) : null), {maxWidth: 760});
+}
+

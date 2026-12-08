@@ -46,7 +46,8 @@
     let j = null; try { j = await r.json(); } catch (e) { /* empty */ }
     if (!r.ok) {
       const errs = j && j.errors ? Object.values(j.errors).flat() : null;
-      throw new Error(errs && errs.length ? errs.join(' ') : (j && (j.error || j.message)) || 'Request failed (HTTP ' + r.status + ')');
+      const err = new Error(errs && errs.length ? errs.join(' ') : (j && (j.error || j.message)) || 'Request failed (HTTP ' + r.status + ')');
+      err.errors = j && j.errors; throw err;
     }
     return j;
   }
@@ -247,8 +248,9 @@
 
   // ---- Assets > Bulk meters ----
   const bulkOpt = () => D().bulkOptions || {roles: {}, sizes: [], types: [], statuses: [], accounts: []};
-  function bulkForm(m) {
+  async function bulkForm(m) {
     const o = bulkOpt(), isNew = !m, today = new Date().toISOString().slice(0, 10);
+    const cs = await csOptions();
     const fields = [
       {section: 'Meter'},
       {name: 'meter_no', label: 'Meter number *', value: m ? m.meterNo : '', placeholder: 'e.g. BM-GAB-0142'},
@@ -258,7 +260,16 @@
       {name: 'size', label: 'Size *', type: 'select', value: m ? m.size : 'DN100', options: o.sizes.map(x => [x, x])},
       {name: 'meter_type', label: 'Meter type *', type: 'select', value: m ? m.meterType : 'Woltman', options: o.types.map(x => [x, x])},
       {name: 'dev_eui', label: 'LoRaWAN DevEUI', value: m ? (m.devEui || '').toUpperCase() : '', placeholder: '16 hex characters, if it has a radio', full: true,
-        hint: 'Optional. With a DevEUI the meter links to its live data.'},
+        hint: 'Optional. With a DevEUI the meter links to its live data in ChirpStack.'},
+      {name: 'cs_mode', label: 'In ChirpStack', type: 'select', value: 'existing', full: true,
+        options: [['existing', 'Already in ChirpStack: link it'], ['register', 'Register a new device in ChirpStack now']],
+        hint: m && m.devEui ? 'Only used when you change the DevEUI. ' + (m.profile ? 'Registered with ' + m.profile + '.' : '') : 'Checked against ChirpStack when you save.'},
+      {name: 'cs_device_profile_id', label: 'Device profile *', type: 'select', value: '', full: true, reg: 1,
+        options: [['', cs.profiles ? 'Choose a device profile…' : (cs.error || 'ChirpStack is not available')]].concat((cs.profiles || []).map(p => [p.id, profLabel(p)]))},
+      {name: 'cs_application_id', label: 'ChirpStack application *', type: 'select', value: cs.defaultApplication || ((cs.applications || []).length === 1 ? cs.applications[0].id : ''), full: true, reg: 1,
+        options: [['', 'Choose an application…']].concat((cs.applications || []).map(a => [a.id, a.name]))},
+      {name: 'join_eui', label: 'JoinEUI *', value: '', placeholder: '16 hex characters', reg: 1},
+      {name: 'app_key', label: 'AppKey *', type: 'password', value: '', placeholder: '32 hex characters', reg: 1, hint: 'Sent to ChirpStack only; Mowana does not keep it.'},
       {section: 'Location and supply'},
       {name: 'dma', label: 'DMA / zone', value: m ? m.dma : '', placeholder: 'e.g. DMA-08 Block 8'},
       {name: 'suburb', label: 'Suburb', value: m ? m.suburb : '', placeholder: 'e.g. Block 8'},
@@ -270,17 +281,24 @@
       {name: 'notes', label: 'Notes', type: 'textarea', value: m ? m.notes || '' : '', full: true, rows: 2}
     ];
     const actions = [{label: isNew ? 'Add bulk meter' : 'Save', run: async v => {
-      const body = Object.assign({}, v, {dev_eui: v.dev_eui.trim() || null, latitude: v.latitude === '' ? null : +v.latitude, longitude: v.longitude === '' ? null : +v.longitude,
+      const body = Object.assign({}, v, {dev_eui: v.dev_eui.trim() || null, cs_device_profile_id: v.cs_device_profile_id || null, cs_application_id: v.cs_application_id || null, latitude: v.latitude === '' ? null : +v.latitude, longitude: v.longitude === '' ? null : +v.longitude,
         installed_on: v.installed_on || null, customer_account_id: v.customer_account_id ? +v.customer_account_id : null});
       await api(isNew ? 'POST' : 'PUT', isNew ? '/api/bulk-meters' : '/api/bulk-meters/' + m.id, body);
-      await refresh(); toast(isNew ? 'Bulk meter ' + v.meter_no + ' added' : 'Bulk meter saved');
+      await refresh(); toast(isNew ? 'Bulk meter ' + v.meter_no + ' added' + (v.dev_eui && v.cs_mode === 'register' ? ' and registered in ChirpStack' : '') : 'Bulk meter saved');
+      if (v.dev_eui && v.cs_mode === 'register') csOptions(true);
     }}];
     if (isNew) actions.push({label: 'Import a list…', left: true, run: async () => { setTimeout(bulkImport, 0); }});
     else actions.push({label: 'Delete', left: true, cls: 'bad', run: async () => {
       if (!confirm('Remove bulk meter ' + m.meterNo + ' from the register?')) return true;
       await api('DELETE', '/api/bulk-meters/' + m.id); await refresh(); toast('Bulk meter removed');
     }});
-    dialog(isNew ? 'Add bulk meter' : 'Bulk meter ' + m.meterNo, fields, actions);
+    const box = dialog(isNew ? 'Add bulk meter' : 'Bulk meter ' + m.meterNo, fields, actions);
+    // the ChirpStack fields only show when there is a DevEUI; the registration fields only for "Register"
+    const regKeys = fields.filter(f => f.reg).map(f => f.name);
+    const sync = () => { const v = box.values(), has = !!v.dev_eui.trim(), changed = !m || (m.devEui || '') !== v.dev_eui.trim().toLowerCase();
+      box.form.querySelector('[data-for="cs_mode"]').style.display = has && changed ? '' : 'none';
+      regKeys.forEach(k => { box.form.querySelector('[data-for="' + k + '"]').style.display = has && changed && v.cs_mode === 'register' ? '' : 'none'; }); };
+    box.form.addEventListener('input', sync); box.form.addEventListener('change', sync); sync();
   }
   // several at once: meter no | name | size | type | role | DMA | DevEUI
   function bulkImport() {
@@ -303,11 +321,73 @@
     }}]);
   }
 
+  // ---- ChirpStack: options for the forms (device profiles, applications, gateways), loaded once ----
+  let csP = null;
+  function csOptions(force) {
+    if (!force && csP) return csP;
+    window.__mwCs = {status: 'loading'};
+    csP = fetch('/api/chirpstack/options', {credentials: 'same-origin', headers: {Accept: 'application/json'}})
+      .then(r => r.json().then(j => { window.__mwCs = r.ok ? Object.assign({status: 'ok'}, j) : {status: 'error', configured: j.configured, error: j.error || 'ChirpStack is unavailable (HTTP ' + r.status + ').'}; if (!r.ok) csP = null; return window.__mwCs; }))
+      .catch(e => { csP = null; return (window.__mwCs = {status: 'error', error: 'Could not load the ChirpStack lists: ' + e.message}); });
+    return csP;
+  }
+  const profLabel = p => p.name + ' · ' + p.region + ' · LoRaWAN ' + p.mac + (p.classC ? ' · class C' : '');
+
+  // ---- Network > Gateways > Add gateway: created in ChirpStack ----
+  function gatewayForm(onDone) {
+    dialog('Add gateway to ChirpStack', [
+      {section: 'The gateway is created in ChirpStack straight away. Point its packet forwarder at the network server; it shows as never seen until it connects.'},
+      {name: 'gateway_id', label: 'Gateway ID (EUI-64) *', value: '', placeholder: 'e.g. C0BA1FFFFE055AFA', full: true, hint: '16 hexadecimal characters, printed on the gateway label or shown in its web page.'},
+      {name: 'name', label: 'Name *', value: '', placeholder: 'e.g. UG67 Block 8 Reservoir'},
+      {name: 'site', label: 'Site', value: '', placeholder: 'e.g. Block 8'},
+      {name: 'description', label: 'Description', value: '', full: true, placeholder: 'Mounting, power, backhaul…'},
+      {name: 'latitude', label: 'Latitude *', value: '', placeholder: '-24.6273'},
+      {name: 'longitude', label: 'Longitude *', value: '', placeholder: '25.9420'},
+      {name: 'altitude', label: 'Altitude (m)', value: '', placeholder: '1010'},
+      {name: 'stats_interval', label: 'Stats interval (s) *', type: 'number', value: 30, hint: 'How often the gateway reports its statistics.'}
+    ], [{label: 'Add to ChirpStack', run: async v => {
+      await api('POST', '/api/gateways', Object.assign({}, v, {latitude: v.latitude === '' ? null : +v.latitude, longitude: v.longitude === '' ? null : +v.longitude,
+        altitude: v.altitude === '' ? null : +v.altitude, stats_interval: +v.stats_interval || 30}));
+      toast('Gateway ' + v.name + ' added to ChirpStack'); csOptions(true);
+      if (onDone) onDone();
+    }}]);
+  }
+
+  // ---- Settings > ChirpStack ----
+  function csForm() {
+    const c = D().chirpstack || {};
+    dialog('ChirpStack connection', [
+      {section: 'Used to list device profiles and to add gateways and meters. Create an API key in ChirpStack (Tenant › API keys, with admin rights for the tenant).'},
+      {name: 'url', label: 'Server address *', value: c.url || 'https://teemane.leeroysystems.co.bw', full: true},
+      {name: 'token', label: 'API key', type: 'password', value: '', full: true, hint: c.hasToken ? 'A key is saved. Leave empty to keep it.' : 'Stored encrypted; it is never shown again.'},
+      {name: 'tenant_id', label: 'Tenant ID', value: c.tenantId, full: true, hint: 'From the ChirpStack tenant page (a UUID). Left empty, Mowana looks it up when the key may list tenants.'},
+      {name: 'application_id', label: 'Default application ID', value: c.applicationId, full: true, hint: 'Optional: preselected for new meters.'}
+    ], [{label: 'Save and test', run: async v => {
+      await api('PUT', '/api/admin/chirpstack', {url: v.url, token: v.token, tenant_id: v.tenant_id.trim() || null, application_id: v.application_id.trim() || null});
+      await refresh();
+      const t = await api('POST', '/api/admin/chirpstack/test');
+      csOptions(true);
+      toast('Connected: ' + t.profiles + ' device profiles, ' + t.applications + ' applications, ' + t.gateways + ' gateways');
+    }}]);
+  }
+  async function csTest() {
+    try { const t = await api('POST', '/api/admin/chirpstack/test'); toast('Connected: ' + t.profiles + ' device profiles, ' + t.applications + ' applications, ' + t.gateways + ' gateways'); }
+    catch (e) { toast(e.message, true); }
+  }
+  async function csChanges() {
+    try {
+      const list = await api('GET', '/api/chirpstack/changes');
+      const what = {'gateway.create': 'Gateway added', 'device.create': 'Device added'};
+      dialog('Changes made in ChirpStack from Mowana', list.length ? list.map(c => ({section: new Date(c.at).toLocaleString('en-GB') + ' · ' + (what[c.action] || c.action) + ' · ' + c.id.toUpperCase() + (c.name ? ' (' + c.name + ')' : '') + ' · by ' + (c.by || 'unknown')}))
+        : [{section: 'Nothing has been added to ChirpStack from Mowana yet.'}], []);
+    } catch (e) { toast(e.message, true); }
+  }
+
   function signOut() {
     const f = document.createElement('form'); f.method = 'POST'; f.action = '/logout';
     f.innerHTML = '<input type="hidden" name="_token" value="' + esc(D().csrf) + '">';
     document.body.appendChild(f); f.submit();
   }
 
-  window.Mowana = {api, refresh, toast, userForm, roleForm, setLevel, setModule, accountForm, signOut, myAccount, resetLink, mailForm, mailTest, bulkForm, bulkImport};
+  window.Mowana = {api, refresh, toast, userForm, roleForm, setLevel, setModule, accountForm, signOut, myAccount, resetLink, mailForm, mailTest, bulkForm, bulkImport, csOptions, profLabel, gatewayForm, csForm, csTest, csChanges};
 })();

@@ -19,7 +19,7 @@ class BulkMeter extends Model
     public const STATUSES = ['pending', 'active', 'decommissioned'];
 
     protected $fillable = ['meter_no', 'name', 'dev_eui', 'role', 'dma', 'suburb', 'size', 'meter_type', 'latitude', 'longitude',
-        'installed_on', 'customer_account_id', 'status', 'notes', 'created_by'];
+        'installed_on', 'customer_account_id', 'status', 'notes', 'created_by', 'cs_device_profile_id', 'cs_device_profile'];
 
     protected function casts(): array
     {

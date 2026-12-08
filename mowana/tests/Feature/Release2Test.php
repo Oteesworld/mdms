@@ -115,9 +115,10 @@ class Release2Test extends TestCase
     public function test_bulk_meters_are_added_edited_and_imported_by_those_allowed(): void
     {
         $meter = ['meter_no' => 'BM-GAB-0142', 'name' => 'Block 8 reservoir outlet', 'role' => 'reservoir_outlet', 'size' => 'DN150', 'meter_type' => 'Woltman',
-            'status' => 'pending', 'dev_eui' => '004A7701240C1FC9', 'latitude' => -24.6273, 'longitude' => 25.942, 'dma' => 'DMA-08'];
+            'status' => 'pending', 'dev_eui' => '004A7701240C2033', 'latitude' => -24.6273, 'longitude' => 25.942, 'dma' => 'DMA-08'];
+        \Tests\Support\FakeChirpStack::install(); // the DevEUI must be a device in ChirpStack
         $this->actingAs($this->make('viewer'))->postJson('/api/bulk-meters', $meter)->assertStatus(403); // sees bulk, cannot commission
-        $this->actingAs($this->make('field'))->postJson('/api/bulk-meters', $meter)->assertStatus(201)->assertJson(['devEui' => '004a7701240c1fc9', 'roleLabel' => 'Reservoir outlet']);
+        $this->actingAs($this->make('field'))->postJson('/api/bulk-meters', $meter)->assertStatus(201)->assertJson(['devEui' => '004a7701240c2033', 'roleLabel' => 'Reservoir outlet']);
         $this->actingAs($this->admin())->postJson('/api/bulk-meters', $meter)->assertStatus(422)->assertJsonValidationErrors(['meter_no', 'dev_eui']);
         $this->actingAs($this->admin())->postJson('/api/bulk-meters', ['meter_no' => 'X 1', 'name' => 'x', 'role' => 'nope', 'size' => 'DN15', 'meter_type' => 'x', 'status' => 'pending', 'latitude' => 5])
             ->assertStatus(422)->assertJsonValidationErrors(['meter_no', 'role', 'size', 'meter_type', 'longitude']);

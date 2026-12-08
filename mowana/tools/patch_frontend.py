@@ -121,13 +121,13 @@ rep("      nav: NAV.map(n => n[0] === 'g'", """      meName: me.name || '', meTi
 # ---------------------------------------------------------------- settings logic
 rep_block("    if (s === 'settings') {", "      return out;\n    }", r"""    if (s === 'settings') {
       const D = MW(), manage = mwCan('users.manage'), edit = mwCan('users.manage', 2), accts = mwCan('customers.manage'), editAcct = mwCan('customers.manage', 2);
-      const tabs = [manage && 'Users', manage && 'Roles & permissions', manage && 'Modules', manage && 'Email'].filter(Boolean);
+      const tabs = [manage && 'Users', manage && 'Roles & permissions', manage && 'Modules', manage && 'Email', manage && 'ChirpStack'].filter(Boolean);
       const cur = tabs.indexOf(st.setTab) >= 0 ? st.setTab : tabs[0];
       const tab = t => ({label: t, go: () => this.setState({setTab: t}), weight: cur === t ? 600 : 500, bg: cur === t ? '#00468C' : '#fff', color: cur === t ? '#fff' : '#49515C', border: cur === t ? '#00468C' : '#E0E3E7'});
       out.setTabs = tabs.map(tab);
       out.setNote = tabs.length ? 'Changes are saved immediately' : 'You do not have access to any settings.';
-      out.setIsUsers = cur === 'Users'; out.setIsRoles = cur === 'Roles & permissions'; out.setIsModules = cur === 'Modules'; out.setIsAccounts = false; out.setIsMail = cur === 'Email';
-      out.mailPage = cur === 'Email' ? mwMailCard(edit) : null;
+      out.setIsUsers = cur === 'Users'; out.setIsRoles = cur === 'Roles & permissions'; out.setIsModules = cur === 'Modules'; out.setIsAccounts = false; out.setIsMail = cur === 'Email' || cur === 'ChirpStack';
+      out.mailPage = cur === 'Email' ? mwMailCard(edit) : cur === 'ChirpStack' ? mwCsCard(edit) : null;
       out.canEditUsers = edit; out.canEditAccounts = editAcct;
       const M = window.Mowana || {};
       const staff = D.users || []; // staff and customer portal logins
@@ -244,6 +244,36 @@ rep("    const out = {isTable: false, isReports:", "    const out = {mwTop: null
 rep("    if (s === 'gateways') {\n", "    if (s === 'mdm') { out.mp = renderPipeline(this); return out; }\n    if (s === 'gateways') {\n")
 rep("    const cfg = TABLES[s];\n    if (!cfg) return out;\n", "    const cfg = TABLES[s];\n    if (!cfg) return out;\n    out.mwTop = s === 'bulk' ? mwBulkPanel(this) : ['domestic', 'business', 'gov'].indexOf(s) >= 0 ? mwClientsPanel(this, s) : null;\n")
 rep('<sc-if value="{{ isTable }}" hint-placeholder-val="{{ false }}">\n<div>\n', '<sc-if value="{{ isTable }}" hint-placeholder-val="{{ false }}">\n<div>\n<sc-if value="{{ mwTop }}" hint-placeholder-val="{{ false }}"><div style="margin-bottom:12px">{{ mwTop }}</div></sc-if>\n')
+
+# ================================================================ release 3: ChirpStack (add gateway, add meter with a device profile)
+# meters screen: panel of meters added from Mowana; only users with full "Commission a meter" get the Add meter button
+rep("out.mwTop = s === 'bulk' ? mwBulkPanel(this) :", "out.mwTop = s === 'meters' ? mwMetersPanel(this) : s === 'bulk' ? mwBulkPanel(this) :")
+rep("      add: isM ? () => this.setState({addMeter: true, mfDone: null}) : false,",
+    "      add: isM && mwCan('meter.commission', 2) ? () => { mwCsLoad(this); this.setState({addMeter: true, mfDone: null, mfSrv: null}); } : false,")
+# the add-meter form: device profile and application from ChirpStack (required), real client accounts and gateways
+rep("    {k: 'appkey', label: 'AppKey', kind: 'text', req: 1, rx: 'hex32', type: 'password', mono: 1, span: '1 / -1', hint: 'Stored in the vault, never shown again.'},\n    {k: 'dclass', label: 'Device class', kind: 'seg', req: 1, opts: ['A', 'C']}]},",
+    "    {k: 'appkey', label: 'AppKey', kind: 'text', req: 1, rx: 'hex32', type: 'password', mono: 1, span: '1 / -1', hint: 'Sent to ChirpStack only; Mowana does not keep it.'},\n    {k: 'dclass', label: 'Device class', kind: 'seg', req: 1, opts: ['A', 'C']},\n    {k: 'profile', label: 'Device profile (ChirpStack)', kind: 'select', req: 1, opts: mwProfiles().map(x => x.label), span: '1 / -1', hint: 'Required. The device is created in ChirpStack with this profile.'},\n    {k: 'app', label: 'ChirpStack application', kind: 'select', req: 1, opts: (mwCs().applications || []).map(a => a.name), span: '1 / -1'}]},")
+rep("    {k: 'client', label: 'Client', kind: 'select', req: 1, opts: CLIENT_NAMES, span: '1 / -1'},",
+    "    {k: 'client', label: 'Client account', kind: 'select', opts: (MW().clients || []).map(mwAcctLabel), span: '1 / -1', hint: 'Optional. Links the meter to the client’s portal.'},")
+rep("    {k: 'gw', label: 'Gateway', kind: 'select', req: 1, opts: GW.map(g => g.id)},", "    {k: 'gw', label: 'Serving gateway', kind: 'select', opts: (mwCs().gateways || []).map(mwGwLabel)},")
+rep("    {k: 'tech', label: 'Technician', kind: 'select', req: 1, opts: ['Kabelo Moloi', 'Amogelang Dube']},", "    {k: 'tech', label: 'Technician', kind: 'text', ph: 'Name'},")
+rep("      const v = Object.assign({}, MF_DEFAULT, st.mf || {}), tried = st.mfTried;",
+    "      const v = Object.assign({}, MF_DEFAULT, st.mf || {}), tried = st.mfTried, csO = mwCs();\n      if (!v.app && csO.applications) { const d = csO.applications.find(a => a.id === csO.defaultApplication) || (csO.applications.length === 1 && csO.applications[0]); if (d) v.app = d.name; }")
+rep("      const errs = mfErrors(v, existing);", "      const errs = Object.assign(mfErrors(v, existing), st.mfSrv || {});")
+rep("      const set = (k, val) => this.setState(x => ({mf: Object.assign({}, MF_DEFAULT, x.mf || {}, {[k]: val}), mfDone: null}));",
+    "      const set = (k, val) => this.setState(x => ({mf: Object.assign({}, MF_DEFAULT, x.mf || {}, {[k]: val}), mfDone: null, mfSrv: null}));")
+rep("""          const m = {serial: String(v.serial).toUpperCase(), deveui: String(v.deveui).toUpperCase(), mclass: v.mclass, size: v.size, client: v.client, suburb: v.suburb, gw: v.gw, lat: v.lat, lng: v.lng};
+          this.setState(x => ({newMeters: [m].concat(x.newMeters || []), mf: {}, mfTried: false, mfDone: m.serial}));""",
+    """          if (st.mfBusy) return;
+          mwSubmitMeter(this, v);""")
+rep("        close: () => this.setState({addMeter: false, mfTried: false, mfDone: null}),",
+    "        saveLabel: st.mfBusy ? 'Adding to ChirpStack…' : 'Save and add to ChirpStack',\n        note: csO.status === 'loading' ? 'Loading device profiles from ChirpStack…' : csO.status === 'error' ? csO.error : false,\n        close: () => this.setState({addMeter: false, mfTried: false, mfDone: null, mfSrv: null}),")
+rep(">Save meter</div>", ">{{ mf.saveLabel }}</div>")
+rep('<sc-if value="{{ mf.errCount }}" hint-placeholder-val="{{ false }}">', '<sc-if value="{{ mf.note }}" hint-placeholder-val="{{ false }}"><div style="margin:12px 14px 0;padding:8px 12px;border:1px solid #EFDDB8;background:#FAF0DC;border-radius:6px;font-size:11.5px;color:#965A00">{{ mf.note }}</div></sc-if>\n<sc-if value="{{ mf.errCount }}" hint-placeholder-val="{{ false }}">')
+rep("Shows as Pending until its first uplink arrives.", "Created in ChirpStack. It shows as never seen until it joins the network.")
+rep("Commission a LoRaWAN meter and link it to a client", "Registers the meter and creates its device in ChirpStack")
+# gateways: add gateway bar on the list
+rep("      out.gwPage = renderGatewaysPage(this);", "      out.gwPage = st.gwSel ? renderGatewaysPage(this) : React.createElement('div', null, mwGwBar(this), renderGatewaysPage(this));")
 
 P.write_text(s, encoding='utf-8')
 print('patched', P.name)
