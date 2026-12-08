@@ -12,3 +12,10 @@
 		file_server
 	}
 }
+
+# Mowana test site (Laravel, separate Docker project "mowana" on this VPS). Only routes the new host name;
+# the live site above is unchanged. Caddy fetches the HTTPS certificate for it automatically.
+mowana.leeroysystems.cloud {
+	encode gzip
+	reverse_proxy mowana-app:8080
+}
