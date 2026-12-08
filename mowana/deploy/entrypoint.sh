@@ -1,0 +1,10 @@
+#!/bin/sh
+# Start-up: check settings, migrate and seed Mowana's own database, then serve.
+set -e
+cd /app
+if [ -z "$APP_KEY" ]; then echo "APP_KEY is not set. Generate one with: openssl rand -base64 32 (prefix it with base64:)" >&2; exit 1; fi
+php artisan package:discover --ansi >/dev/null
+php artisan config:cache && php artisan route:cache && php artisan view:cache
+for i in 1 2 3 4 5 6 7 8 9 10; do php artisan migrate --force && break; echo "database not ready, retrying in 3s" >&2; sleep 3; done
+php artisan db:seed --force   # adds only missing rows; edits made in Settings are kept
+exec frankenphp php-server --listen :8080 --root public/

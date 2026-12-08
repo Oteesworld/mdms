@@ -1,0 +1,207 @@
+// Mowana: connects the Leeroy MDMS front end to the Laravel back end (sign-out, users, roles, modules, customer accounts).
+// window.__MOWANA__ is written into the page by the server. After every change we reload it from /api/bootstrap and
+// re-render the app, so what you see is always what the database holds.
+(function () {
+  'use strict';
+  const D = () => window.__MOWANA__ || {};
+  const css = `
+.mw-ov{position:fixed;inset:0;background:rgba(16,24,40,.42);z-index:5000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:48px 14px;font-family:Roboto,system-ui,sans-serif}
+.mw-dlg{background:#fff;border-radius:10px;width:100%;max-width:520px;box-shadow:0 12px 40px rgba(16,24,40,.25);color:#181D23}
+.mw-dlg h3{margin:0;font-size:15px;font-weight:600;padding:15px 18px;border-bottom:1px solid #ECEEF1}
+.mw-bd{padding:14px 18px;display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.mw-bd .full{grid-column:1/-1}
+.mw-bd label{display:block;font-size:11.5px;font-weight:600;color:#3A424C;margin-bottom:4px}
+.mw-bd input,.mw-bd select,.mw-bd textarea{width:100%;box-sizing:border-box;height:34px;border:1px solid #D2D6DC;border-radius:6px;padding:0 9px;font:inherit;font-size:12.5px;background:#fff}
+.mw-bd textarea{height:auto;padding:7px 9px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+.mw-bd input:focus,.mw-bd select:focus,.mw-bd textarea:focus{outline:2px solid #00468C33;border-color:#00468C}
+.mw-hint{font-size:10.5px;color:#767E89;margin-top:3px;line-height:1.4}
+.mw-sec{grid-column:1/-1;font-size:11px;font-weight:600;color:#767E89;padding-top:6px;border-top:1px solid #F0F2F4;margin-top:2px}
+.mw-err{grid-column:1/-1;background:#FAE8E6;color:#8E1F18;border:1px solid #F0C4C0;border-radius:6px;padding:8px 10px;font-size:12px;display:none}
+.mw-ft{padding:12px 18px;border-top:1px solid #ECEEF1;display:flex;gap:8px;align-items:center}
+.mw-btn{height:34px;padding:0 14px;border-radius:6px;border:1px solid #D2D6DC;background:#fff;color:#2B323A;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.mw-btn.pri{background:#00468C;border-color:#00468C;color:#fff}.mw-btn.bad{color:#B3261E;border-color:#F0C4C0}
+.mw-btn[disabled]{opacity:.55;cursor:default}
+.mw-toast{position:fixed;right:18px;bottom:18px;z-index:6000;padding:10px 14px;border-radius:7px;font:600 12.5px Roboto,system-ui,sans-serif;color:#fff;background:#237A48;box-shadow:0 6px 20px rgba(16,24,40,.2);max-width:360px}
+.mw-toast.bad{background:#B3261E}
+.mw-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:1300;background:#FAF0DC;color:#965A00;font:600 11px Roboto,system-ui,sans-serif;padding:4px 10px;border-radius:12px;border:1px solid #EFDDB8;pointer-events:none}`;
+
+  function ready(fn) { document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn) : fn(); }
+  ready(() => {
+    const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+    const b = document.createElement('div'); b.className = 'mw-banner'; b.textContent = 'Mowana test environment · live data'; document.body.appendChild(b);
+  });
+
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+  function toast(msg, bad) {
+    const t = document.createElement('div'); t.className = 'mw-toast' + (bad ? ' bad' : ''); t.textContent = msg;
+    document.body.appendChild(t); setTimeout(() => t.remove(), bad ? 6000 : 2800);
+  }
+
+  async function api(method, url, body) {
+    const r = await fetch(url, {method, credentials: 'same-origin', headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': D().csrf || '', 'X-Requested-With': 'XMLHttpRequest'}, body: body ? JSON.stringify(body) : undefined});
+    if (r.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
+    if (r.status === 419) { throw new Error('Your session expired. Reload the page and try again.'); }
+    let j = null; try { j = await r.json(); } catch (e) { /* empty */ }
+    if (!r.ok) {
+      const errs = j && j.errors ? Object.values(j.errors).flat() : null;
+      throw new Error(errs && errs.length ? errs.join(' ') : (j && (j.error || j.message)) || 'Request failed (HTTP ' + r.status + ')');
+    }
+    return j;
+  }
+
+  async function refresh() {
+    const j = await api('GET', '/api/bootstrap');
+    window.__MOWANA__ = j;
+    const self = window.__mowanaSelf;
+    if (self) self.setState({mwv: Date.now()});
+  }
+
+  // ---- generic dialog: fields [{name,label,type,value,options,full,hint,section}] ----
+  function dialog(title, fields, actions) {
+    const ov = document.createElement('div'); ov.className = 'mw-ov';
+    const field = f => {
+      if (f.section) return `<div class="mw-sec">${esc(f.section)}</div>`;
+      const id = 'mw-' + f.name, full = f.full ? ' full' : '';
+      let input;
+      if (f.type === 'select') input = `<select id="${id}" name="${f.name}">${f.options.map(o => `<option value="${esc(o[0])}"${String(o[0]) === String(f.value) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+      else if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.name}" rows="${f.rows || 4}" spellcheck="false">${esc(f.value)}</textarea>`;
+      else input = `<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value)}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''} autocomplete="${f.type === 'password' ? 'new-password' : 'off'}">`;
+      return `<div class="${full.trim()}" data-for="${f.name}"><label for="${id}">${esc(f.label)}</label>${input}${f.hint ? `<div class="mw-hint">${esc(f.hint)}</div>` : ''}</div>`;
+    };
+    ov.innerHTML = `<div class="mw-dlg" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><form class="mw-bd" novalidate>${fields.map(field).join('')}<div class="mw-err"></div></form>
+      <div class="mw-ft">${actions.filter(a => a.left).map((a, i) => `<button type="button" class="mw-btn ${a.cls || ''}" data-l="${i}">${esc(a.label)}</button>`).join('')}<span style="flex:1"></span>
+      <button type="button" class="mw-btn" data-x="1">Cancel</button>${actions.filter(a => !a.left).map((a, i) => `<button type="button" class="mw-btn ${a.cls || 'pri'}" data-r="${i}">${esc(a.label)}</button>`).join('')}</div></div>`;
+    document.body.appendChild(ov);
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+    const form = ov.querySelector('form'), err = ov.querySelector('.mw-err');
+    const values = () => Object.fromEntries([...form.elements].filter(x => x.name).map(x => [x.name, x.value]));
+    const run = async (a, btn) => {
+      err.style.display = 'none';
+      ov.querySelectorAll('button').forEach(x => x.disabled = true);
+      try { const keep = await a.run(values(), ov); if (keep !== true) close(); }
+      catch (e) { err.textContent = e.message; err.style.display = 'block'; }
+      finally { ov.querySelectorAll('button').forEach(x => x.disabled = false); }
+    };
+    ov.querySelector('[data-x]').onclick = close;
+    actions.filter(a => a.left).forEach((a, i) => { ov.querySelector(`[data-l="${i}"]`).onclick = e => run(a, e.target); });
+    actions.filter(a => !a.left).forEach((a, i) => { ov.querySelector(`[data-r="${i}"]`).onclick = e => run(a, e.target); });
+    form.addEventListener('submit', e => { e.preventDefault(); });
+    const first = form.querySelector('input,select,textarea'); if (first) first.focus();
+    return {ov, form, values};
+  }
+
+  // ---- users ----
+  function userForm(u) {
+    const d = D(), isNew = !u, cust = u && u.isCustomer, roles = (d.roles || []).filter(r => cust ? r.isCustomer : !r.isCustomer);
+    const fields = [
+      {name: 'name', label: 'Full name', value: u ? u.name : ''},
+      {name: 'email', label: 'Email (sign-in)', type: 'email', value: u ? u.email : ''},
+      {name: 'title', label: 'Job title', value: u ? u.title : '', placeholder: 'e.g. Revenue Analyst'},
+      {name: 'scope', label: 'Scope / zones', value: u ? u.scope : '', placeholder: 'e.g. Gaborone'},
+      {name: 'role_id', label: 'Role', type: 'select', value: u ? u.roleId : (roles.find(r => r.slug === 'viewer') || roles[0] || {}).id, options: roles.map(r => [r.id, r.name])},
+      {name: 'status', label: 'Status', type: 'select', value: u ? u.status : 'active', options: [['active', 'Active'], ['suspended', 'Suspended']]},
+      cust ? {name: 'customer_account_id', label: 'Customer account', type: 'select', value: u.accountId, full: true, options: (d.accounts || []).map(a => [a.id, a.name + ' · ' + a.accountNo])} : null,
+      {name: 'password', label: isNew ? 'Password' : 'New password', type: 'password', value: '', full: true,
+        hint: isNew ? 'At least 10 characters. Share it with the user securely; they sign in at this site.' : 'Leave empty to keep the current password. At least 10 characters.'}
+    ].filter(Boolean);
+    const actions = [{label: isNew ? 'Create user' : 'Save changes', run: async v => {
+      const body = {name: v.name, email: v.email, title: v.title, scope: v.scope, role_id: +v.role_id, status: v.status};
+      if (cust) body.customer_account_id = +v.customer_account_id;
+      if (v.password) body.password = v.password;
+      await api(isNew ? 'POST' : 'PUT', isNew ? '/api/admin/users' : '/api/admin/users/' + u.id, body);
+      await refresh(); toast(isNew ? 'User created' : 'User saved');
+    }}];
+    if (!isNew && u.id !== (d.user || {}).id) actions.push({label: 'Delete user', left: true, cls: 'bad', run: async () => {
+      if (!confirm('Delete ' + u.name + '? They will no longer be able to sign in.')) return true;
+      await api('DELETE', '/api/admin/users/' + u.id); await refresh(); toast('User deleted');
+    }});
+    dialog(isNew ? 'Invite user' : 'Edit ' + u.name, fields, actions);
+  }
+
+  // ---- roles ----
+  function roleForm(r) {
+    const d = D(), isNew = !r;
+    const fields = [
+      {name: 'name', label: 'Role name', value: r ? r.name : '', full: true},
+      {name: 'description', label: 'Description', value: r ? r.description : '', full: true}
+    ];
+    if (isNew) fields.push({name: 'copy_from', label: 'Start with the permissions of', type: 'select', value: '', full: true,
+      options: [['', 'Nothing (no access)']].concat((d.roles || []).filter(x => !x.isCustomer).map(x => [x.id, x.name]))});
+    const actions = [{label: isNew ? 'Create role' : 'Save', run: async v => {
+      const body = {name: v.name, description: v.description};
+      if (isNew && v.copy_from) body.copy_from = +v.copy_from;
+      await api(isNew ? 'POST' : 'PUT', isNew ? '/api/admin/roles' : '/api/admin/roles/' + r.id, body);
+      await refresh(); toast(isNew ? 'Role created' : 'Role saved');
+    }}];
+    if (!isNew && !r.isSystem) actions.push({label: 'Delete role', left: true, cls: 'bad', run: async () => {
+      if (!confirm('Delete the ' + r.name + ' role?')) return true;
+      await api('DELETE', '/api/admin/roles/' + r.id); await refresh(); toast('Role deleted');
+    }});
+    dialog(isNew ? 'New role' : 'Role: ' + r.name, fields, actions);
+  }
+
+  async function setLevel(role, key, level) {
+    try { await api('PUT', '/api/admin/roles/' + role.id, {levels: {[key]: level}}); await refresh(); }
+    catch (e) { toast(e.message, true); }
+  }
+
+  // ---- modules ----
+  async function setModule(m) {
+    const off = m.enabled;
+    if (off && m.key === 'portal' && !confirm('Switch off the customer portal? Customers will be signed out and cannot sign in until it is switched on again.')) return;
+    try { await api('PUT', '/api/admin/modules/' + m.key, {enabled: !off}); await refresh(); toast(m.name + (off ? ' switched off' : ' switched on')); }
+    catch (e) { toast(e.message, true); }
+  }
+
+  // ---- customer accounts ----
+  // Meters are edited one per line: DEVEUI | label | plot | owner/occupant | vend yes/no
+  const meterLines = a => (a ? a.meters : []).map(m => [m.devEui.toUpperCase(), m.label || '', m.plot || '', m.link, m.canVend ? 'yes' : 'no'].join(' | ')).join('\n');
+  function parseMeters(txt) {
+    return txt.split('\n').map(l => l.trim()).filter(Boolean).map((l, i) => {
+      const p = l.split('|').map(x => x.trim());
+      if (!/^[0-9a-fA-F]{16}$/.test(p[0] || '')) throw new Error('Meter line ' + (i + 1) + ': the first value must be the 16-character DevEUI.');
+      const link = (p[3] || 'owner').toLowerCase();
+      if (['owner', 'occupant'].indexOf(link) < 0) throw new Error('Meter line ' + (i + 1) + ': the 4th value must be owner or occupant.');
+      return {dev_eui: p[0], label: p[1] || null, plot: p[2] || null, link, can_vend: !/^(no|n|false|0)$/i.test(p[4] || 'yes')};
+    });
+  }
+  function accountForm(a) {
+    const isNew = !a, hasLogin = a && a.logins && a.logins.length;
+    const fields = [
+      {name: 'account_no', label: 'Account number', value: a ? a.accountNo : '', placeholder: 'e.g. DOM-204137'},
+      {name: 'name', label: 'Customer name', value: a ? a.name : ''},
+      {name: 'kind', label: 'Type', type: 'select', value: a ? a.kind : 'domestic', options: [['domestic', 'Domestic'], ['business', 'Business'], ['government', 'Government']]},
+      {name: 'relationship', label: 'Relationship', type: 'select', value: a ? a.relationship : 'tenant', options: [['tenant', 'Tenant'], ['landlord', 'Landlord'], ['owner_occupier', 'Owner-occupier'], ['property_owner', 'Property owner']]},
+      {name: 'phone', label: 'Phone', value: a ? a.phone : '', placeholder: '+267 …', full: true},
+      {name: 'meters', label: 'Meters (one per line)', type: 'textarea', value: meterLines(a), full: true, rows: 4,
+        hint: 'DEVEUI | label | plot | owner or occupant | vend yes/no — e.g. 004A7701240C2033 | Office meter 1 | Gaborone office | owner | yes. Live meters: ' + ['004A7701240C1FC9', '004A7701240C2033', '8695311001828500', '9CD9CB00000344B0'].join(', ')},
+      {section: hasLogin ? 'Portal logins: ' + a.logins.map(l => l.email).join(', ') + ' · add another below (optional)' : 'Portal login (optional): lets the customer sign in to see this account'},
+      {name: 'login_name', label: 'Login name', value: ''},
+      {name: 'login_email', label: 'Login email', type: 'email', value: ''},
+      {name: 'login_password', label: 'Login password', type: 'password', value: '', full: true, hint: 'At least 10 characters. Share it with the customer securely.'}
+    ];
+    const actions = [{label: isNew ? 'Create account' : 'Save account', run: async v => {
+      const body = {account_no: v.account_no, name: v.name, kind: v.kind, relationship: v.relationship, phone: v.phone || null, meters: parseMeters(v.meters)};
+      if (v.login_email || v.login_password) body.login = {name: v.login_name || v.name, email: v.login_email, password: v.login_password};
+      await api(isNew ? 'POST' : 'PUT', isNew ? '/api/admin/accounts' : '/api/admin/accounts/' + a.id, body);
+      await refresh(); toast(isNew ? 'Customer account created' : 'Customer account saved');
+    }}];
+    if (!isNew) actions.push({label: 'Delete account', left: true, cls: 'bad', run: async () => {
+      if (!confirm('Delete ' + a.name + ' and its portal logins?')) return true;
+      await api('DELETE', '/api/admin/accounts/' + a.id); await refresh(); toast('Customer account deleted');
+    }});
+    dialog(isNew ? 'New customer account' : 'Customer account: ' + a.name, fields, actions);
+  }
+
+  function signOut() {
+    const f = document.createElement('form'); f.method = 'POST'; f.action = '/logout';
+    f.innerHTML = '<input type="hidden" name="_token" value="' + esc(D().csrf) + '">';
+    document.body.appendChild(f); f.submit();
+  }
+
+  window.Mowana = {api, refresh, toast, userForm, roleForm, setLevel, setModule, accountForm, signOut};
+})();

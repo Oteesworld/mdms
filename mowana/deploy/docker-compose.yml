@@ -1,0 +1,65 @@
+# Mowana test site (mowana.leeroysystems.cloud) on the same VPS as the live app, fully separate from it:
+#   mowana    : Laravel app (this folder), port 8080 inside Docker only
+#   mowana-db : its own PostgreSQL 16; never the live database
+# Live meter and gateway data is read, GET only, from MOWANA_LIVE_API (the live site's public API).
+#
+# Run from the repository root on the VPS:
+#   docker compose -p mowana --env-file mowana/deploy/.env -f mowana/deploy/docker-compose.yml up -d --build
+services:
+  mowana-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mowana
+      POSTGRES_PASSWORD: ${MOWANA_DB_PASSWORD:?set MOWANA_DB_PASSWORD}
+      POSTGRES_DB: mowana
+    volumes:
+      - mowana_pgdata:/var/lib/postgresql/data
+    networks: [mowana]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mowana -d mowana"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mowana:
+    build: ..
+    restart: unless-stopped
+    depends_on:
+      mowana-db:
+        condition: service_healthy
+    environment:
+      APP_NAME: "Leeroy MDMS (Mowana test)"
+      APP_KEY: ${MOWANA_APP_KEY:?set MOWANA_APP_KEY}
+      APP_URL: https://${MOWANA_DOMAIN:-mowana.leeroysystems.cloud}
+      DB_CONNECTION: pgsql
+      DB_HOST: mowana-db
+      DB_PORT: "5432"
+      DB_DATABASE: mowana
+      DB_USERNAME: mowana
+      DB_PASSWORD: ${MOWANA_DB_PASSWORD}
+      SESSION_DRIVER: database
+      SESSION_SECURE_COOKIE: "true"
+      CACHE_STORE: database
+      QUEUE_CONNECTION: sync
+      MOWANA_LIVE_API: ${MOWANA_LIVE_API:-https://leeroysystems.cloud}
+      MOWANA_ADMIN_NAME: ${MOWANA_ADMIN_NAME:-Mowana Administrator}
+      MOWANA_ADMIN_EMAIL: ${MOWANA_ADMIN_EMAIL:?set MOWANA_ADMIN_EMAIL}
+      MOWANA_ADMIN_PASSWORD: ${MOWANA_ADMIN_PASSWORD:?set MOWANA_ADMIN_PASSWORD}
+    networks:
+      mowana:
+      edge:
+        aliases: [mowana-app]
+    ports:
+      - "127.0.0.1:${MOWANA_LOCAL_PORT:-8095}:8080" # for checks on the VPS itself only
+
+volumes:
+  mowana_pgdata:
+
+networks:
+  mowana:
+  # The live stack's Docker network, so the live Caddy can route mowana.leeroysystems.cloud here.
+  # Find its name with: docker network ls   (usually <folder>_default)
+  edge:
+    external: true
+    name: ${LIVE_DOCKER_NETWORK:?set LIVE_DOCKER_NETWORK}

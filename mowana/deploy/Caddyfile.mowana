@@ -1,0 +1,6 @@
+# Site block for the VPS front door (the live stack's Caddy). It only adds the new host name;
+# leeroysystems.cloud keeps working exactly as before. Caddy obtains the HTTPS certificate itself.
+mowana.leeroysystems.cloud {
+	encode gzip
+	reverse_proxy mowana-app:8080
+}
