@@ -1,0 +1,59 @@
+# Mowana for Hostinger Docker Manager (project name: mowana). No checkout needed on the VPS:
+# the image is built from the mowana/ folder of this branch on GitHub. Environment comes from the
+# project's environment settings in Docker Manager (see deploy/.env.example).
+# Re-deploy after a push with Docker Manager > mowana > Update (or recreate the project).
+services:
+  mowana-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mowana
+      POSTGRES_PASSWORD: ${MOWANA_DB_PASSWORD}
+      POSTGRES_DB: mowana
+    volumes:
+      - mowana_pgdata:/var/lib/postgresql/data
+    networks: [mowana]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mowana -d mowana"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mowana:
+    build: https://github.com/Oteesworld/mdms.git#claude/optimistic-albattani-8y01dv:mowana
+    image: mowana-app:latest
+    restart: unless-stopped
+    depends_on:
+      mowana-db:
+        condition: service_healthy
+    environment:
+      APP_NAME: "Leeroy MDMS (Mowana test)"
+      APP_KEY: ${MOWANA_APP_KEY}
+      APP_URL: https://${MOWANA_DOMAIN:-mowana.leeroysystems.cloud}
+      DB_CONNECTION: pgsql
+      DB_HOST: mowana-db
+      DB_PORT: "5432"
+      DB_DATABASE: mowana
+      DB_USERNAME: mowana
+      DB_PASSWORD: ${MOWANA_DB_PASSWORD}
+      SESSION_DRIVER: database
+      SESSION_SECURE_COOKIE: "true"
+      CACHE_STORE: database
+      QUEUE_CONNECTION: sync
+      MOWANA_LIVE_API: ${MOWANA_LIVE_API:-https://leeroysystems.cloud}
+      MOWANA_ADMIN_NAME: ${MOWANA_ADMIN_NAME:-Mowana Administrator}
+      MOWANA_ADMIN_EMAIL: ${MOWANA_ADMIN_EMAIL}
+      MOWANA_ADMIN_PASSWORD: ${MOWANA_ADMIN_PASSWORD}
+    networks:
+      mowana:
+      edge:
+        aliases: [mowana-app]
+
+volumes:
+  mowana_pgdata:
+
+networks:
+  mowana:
+  edge:
+    external: true
+    name: leeroy-mdms_default # the live stack's network, so its Caddy can reach mowana-app
