@@ -599,3 +599,29 @@ test('Lesira codec matches the vendor workbook examples and decodes the real met
   assert.equal(rows[0].name, 'Lesira');
   assert.equal(rows[0].serial, 'SPMC270002141927');
 });
+
+test('battery & temperature history comes from every uplink that carries them', async () => {
+  const { app, store } = await setup();
+  const base = Date.now() - 3 * 3600_000;
+  const objs = [
+    { battery_v: 3.7, temperature_c: 24.5, decoded: true },
+    { register_l: 10, decoded: true }, // no battery or temperature: skipped
+    { battery_pct: 97, battery_v: 3.65, decoded: true },
+  ];
+  for (const [i, object] of objs.entries()) {
+    await app.inject({
+      method: 'POST',
+      url: '/integrations/chirpstack?event=up',
+      payload: upEvent({ time: new Date(base + i * 3600_000).toISOString(), fCnt: 40 + i, object }),
+    });
+  }
+  const r = (await app.inject({ url: `/api/meters/${DEV}/battery` })).json();
+  assert.deepEqual(
+    r.points.map((p: Record<string, unknown>) => [p.batteryV, p.batteryPct, p.temperatureC]),
+    [[3.7, null, 24.5], [3.65, 97, null]],
+  );
+  assert.equal(r.timeZone, config.timeZone);
+  assert.equal((await app.inject({ url: '/api/meters/0000000000000000/battery' })).statusCode, 404);
+  await app.close();
+  store.close();
+});

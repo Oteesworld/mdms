@@ -294,6 +294,34 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     },
   );
 
+  // Battery and temperature over time, from every decoded uplink that carries them.
+  app.get<{ Params: { devEui: string }; Querystring: { days?: string } }>('/api/meters/:devEui/battery', async (req, reply) => {
+    const devEui = req.params.devEui.toLowerCase();
+    if (!store.get(`SELECT 1 FROM meters WHERE dev_eui = ?`, devEui)) return reply.code(404).send({ error: 'meter not found' });
+    const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 366);
+    const to = new Date();
+    const from = new Date(to.getTime() - days * 86400_000);
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const points = store
+      .all(
+        `SELECT received_at, object_json FROM uplinks WHERE dev_eui = ? AND received_at >= ? AND object_json IS NOT NULL ORDER BY received_at`,
+        devEui,
+        from.toISOString(),
+      )
+      .map((r) => {
+        let o: Record<string, unknown> = {};
+        try {
+          o = JSON.parse(String(r.object_json));
+        } catch {
+          /* not JSON */
+        }
+        return { at: String(r.received_at), batteryV: num(o.battery_v), batteryPct: num(o.battery_pct), temperatureC: num(o.temperature_c) };
+      })
+      .filter((p) => p.batteryV != null || p.batteryPct != null || p.temperatureC != null);
+    const first = store.get(`SELECT MIN(received_at) AS t FROM uplinks WHERE dev_eui = ?`, devEui)?.t ?? null;
+    return { from: from.toISOString(), to: to.toISOString(), timeZone: config.timeZone, historyFrom: first, points };
+  });
+
   app.get<{ Querystring: { limit?: string } }>('/api/uplinks', async (req) => {
     const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 500);
     return store

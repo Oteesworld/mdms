@@ -392,30 +392,111 @@ async function loadUsage(devEui) {
 }
 
 function wireChart(root) {
-  const el = root.querySelector('.chart');
-  if (!el) return;
-  const pts = JSON.parse(el.dataset.pts);
-  const g = JSON.parse(el.dataset.geo);
-  const svg = el.querySelector('svg');
-  const xh = svg.querySelector('.xh'), mk = svg.querySelector('.mk'), tip = $('#tip');
-  const x = (t) => g.L + ((t - g.t0) / Math.max(1, g.t1 - g.t0)) * (g.W - g.L - g.R);
-  const y = (v) => g.T + (1 - (v - g.v0) / (g.v1 - g.v0)) * (g.H - g.T - g.B);
-  svg.addEventListener('mousemove', (e) => {
-    const box = svg.getBoundingClientRect();
-    const sx = ((e.clientX - box.left) / box.width) * g.W;
-    const p = pts.reduce((a, b) => (Math.abs(x(b.t) - sx) < Math.abs(x(a.t) - sx) ? b : a));
-    xh.setAttribute('x1', x(p.t)); xh.setAttribute('x2', x(p.t)); xh.setAttribute('visibility', 'visible');
-    mk.setAttribute('cx', x(p.t)); mk.setAttribute('cy', y(p.v)); mk.setAttribute('visibility', 'visible');
-    tip.hidden = false;
-    tip.innerHTML = `<div class="muted">${esc(dateTime(new Date(p.t).toISOString()))}</div><b>${esc(fmt(p.v))} L</b> register`;
-    tip.style.left = `${Math.min(e.clientX + 12, innerWidth - 180)}px`;
-    tip.style.top = `${e.clientY + 12}px`;
+  root.querySelectorAll('.chart').forEach((el) => {
+    if (el.dataset.wired) return;
+    el.dataset.wired = '1';
+    const pts = JSON.parse(el.dataset.pts);
+    const g = JSON.parse(el.dataset.geo);
+    const unit = el.dataset.unit ?? 'L';
+    const what = el.dataset.what ?? 'register';
+    const dec = Number(el.dataset.dec ?? 0);
+    const svg = el.querySelector('svg');
+    const xh = svg.querySelector('.xh'), mk = svg.querySelector('.mk'), tip = $('#tip');
+    const x = (t) => g.L + ((t - g.t0) / Math.max(1, g.t1 - g.t0)) * (g.W - g.L - g.R);
+    const y = (v) => g.T + (1 - (v - g.v0) / (g.v1 - g.v0)) * (g.H - g.T - g.B);
+    svg.addEventListener('mousemove', (e) => {
+      const box = svg.getBoundingClientRect();
+      const sx = ((e.clientX - box.left) / box.width) * g.W;
+      const p = pts.reduce((a, b) => (Math.abs(x(b.t) - sx) < Math.abs(x(a.t) - sx) ? b : a));
+      xh.setAttribute('x1', x(p.t)); xh.setAttribute('x2', x(p.t)); xh.setAttribute('visibility', 'visible');
+      mk.setAttribute('cx', x(p.t)); mk.setAttribute('cy', y(p.v)); mk.setAttribute('visibility', 'visible');
+      tip.hidden = false;
+      tip.innerHTML = `<div class="muted">${esc(dateTime(new Date(p.t).toISOString()))}</div><b>${esc(fmt(p.v, dec))} ${esc(unit)}</b> ${esc(what)}`;
+      tip.style.left = `${Math.min(e.clientX + 12, innerWidth - 180)}px`;
+      tip.style.top = `${e.clientY + 12}px`;
+    });
+    svg.addEventListener('mouseleave', () => {
+      tip.hidden = true;
+      xh.setAttribute('visibility', 'hidden');
+      mk.setAttribute('visibility', 'hidden');
+    });
   });
-  svg.addEventListener('mouseleave', () => {
-    tip.hidden = true;
-    xh.setAttribute('visibility', 'hidden');
-    mk.setAttribute('visibility', 'hidden');
-  });
+}
+
+// ---- battery & temperature over time (one measure at a time, each on its own scale) ----
+
+const BATTERY_METRICS = [
+  { key: 'batteryV', label: 'Battery V', unit: 'V', what: 'battery', dec: 2 },
+  { key: 'batteryPct', label: 'Battery %', unit: '%', what: 'battery', dec: 0, min: 0, max: 100 },
+  { key: 'temperatureC', label: 'Temperature', unit: '°C', what: 'temperature', dec: 1 },
+];
+const batteryState = { metric: null };
+
+function lineChart(pts, m, from, to) {
+  const W = 520, H = 170, L = 52, R = 10, T = 10, B = 24;
+  // Start at the first reading (if later than the window start), so a short history uses the full width.
+  const t1 = Date.parse(to);
+  const t0 = Math.max(Date.parse(from), Math.min(pts[0].t - 3 * 3600_000, t1 - 2 * 86400_000));
+  const short = t1 - t0 < 4 * 86400_000;
+  let v0 = m.min ?? Math.min(...pts.map((p) => p.v)), v1 = m.max ?? Math.max(...pts.map((p) => p.v));
+  if (m.min == null) {
+    // Pad a flat or narrow series so small changes don't look like cliffs.
+    const pad = Math.max((v1 - v0) * 0.15, m.unit === 'V' ? 0.05 : 1);
+    v0 = Math.floor((v0 - pad) * 100) / 100;
+    v1 = Math.ceil((v1 + pad) * 100) / 100;
+  }
+  const x = (t) => L + ((t - t0) / Math.max(1, t1 - t0)) * (W - L - R);
+  const y = (v) => T + (1 - (v - v0) / (v1 - v0)) * (H - T - B);
+  const ticks = [0, 0.5, 1].map((f) => v0 + f * (v1 - v0));
+  const grid = ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#ECEEF1" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${esc(fmt(v, m.unit === 'V' ? 2 : 0))} ${esc(m.unit)}</text>`).join('');
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
+  // Sparse series: show each reading as a dot so single reports are visible.
+  const dots = pts.length <= 60 ? pts.map((p) => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="4" fill="#00468C" stroke="#fff" stroke-width="2"/>`).join('') : '';
+  const lab = (t, anchor) => `<text x="${x(t)}" y="${H - 6}" text-anchor="${anchor}">${esc(new Date(t).toLocaleString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', ...(short ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) }))}</text>`;
+  return `<div class="chart" data-unit="${esc(m.unit)}" data-what="${esc(m.what)}" data-dec="${m.dec}" data-pts='${esc(JSON.stringify(pts))}' data-geo='${JSON.stringify({ W, L, R, T, B, H, t0, t1, v0, v1 })}'>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(m.label)} over the last 30 days">
+      ${grid}<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="#D2D6DC"/>
+      ${lab(t0, 'start')}${lab((t0 + t1) / 2, 'middle')}${lab(t1, 'end')}
+      ${pts.length > 1 ? `<path d="${d}" stroke="#00468C" stroke-width="2" fill="none"/>` : ''}${dots}
+      <line class="xh" y1="${T}" y2="${H - B}" stroke="#A1A8B2" stroke-width="1" visibility="hidden"/>
+      <circle class="mk" r="5" fill="#003A75" stroke="#fff" stroke-width="2" visibility="hidden"/>
+      <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" stroke="none"/>
+    </svg></div>`;
+}
+
+async function loadBattery(devEui) {
+  const box = $('#battery');
+  if (!box) return;
+  const r = await api(`/api/meters/${encodeURIComponent(devEui)}/battery?days=30`);
+  if (state.open !== devEui || !$('#battery')) return;
+  const avail = BATTERY_METRICS.filter((m) => r.points.some((p) => p[m.key] != null));
+  const seg = $('#battery-seg');
+  if (!avail.length) {
+    seg.innerHTML = '';
+    box.innerHTML = '<div class="muted">No battery or temperature readings from this meter in the last 30 days.</div>';
+    return;
+  }
+  const m = avail.find((a) => a.key === batteryState.metric) ?? avail[0];
+  seg.innerHTML = avail.length > 1 ? avail.map((a) => `<button class="chip ${a.key === m.key ? 'on' : ''}" data-v="${a.key}">${esc(a.label)}</button>`).join('') : '';
+  seg.onclick = (e) => {
+    const b = e.target.closest('.chip');
+    if (!b || b.dataset.v === m.key) return;
+    batteryState.metric = b.dataset.v;
+    loadBattery(devEui).catch(console.error);
+  };
+  const pts = r.points.filter((p) => p[m.key] != null).map((p) => ({ t: Date.parse(p.at), v: p[m.key] }));
+  const last = pts[pts.length - 1];
+  const lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v));
+  const range = pts.length > 1 ? ` · range ${esc(fmt(lo, m.dec))}–${esc(fmt(hi, m.dec))} ${esc(m.unit)} over ${pts.length} readings` : ' · 1 reading so far';
+  const startsLate = r.historyFrom && Date.parse(r.historyFrom) > Date.parse(r.from) + 3600_000;
+  const histNote = startsLate
+    ? `<div class="muted" style="font-size:11.5px;margin-top:6px">Readings start ${esc(dateTime(r.historyFrom))}, when this dashboard first received data from the meter; the line grows while the service runs.</div>`
+    : '';
+  const lesiraV = m.key === 'batteryV' && $('#drawer')?.dataset.model === 'Lesira'
+    ? '<div class="muted" style="font-size:11.5px;margin-top:6px">Lesira meters report battery voltage in their weekly report, so this line has one point a week; Battery % comes with every daily report.</div>'
+    : '';
+  box.innerHTML = `<div class="usage-sum"><b>${esc(fmt(last.v, m.dec))} ${esc(m.unit)}</b> latest, ${esc(ago(new Date(last.t).toISOString()))}<span class="muted">${range} · last 30 days at most</span></div>${lineChart(pts, m, r.from, r.to)}${lesiraV}${histNote}`;
+  wireChart(box);
 }
 
 async function openMeter(devEui, refresh = false) {
@@ -461,6 +542,8 @@ async function openMeter(devEui, refresh = false) {
     <section><div class="h4row"><h4>Water usage</h4>
       <div class="chips seg" id="usage-seg">${[['day', 'Daily'], ['hour', 'Hourly']].map(([v, l]) => `<button class="chip ${usageState.interval === v ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div></div>
       <div id="usage"><div class="muted">Loading…</div></div></section>
+    <section><div class="h4row"><h4>Battery &amp; temperature</h4><div class="chips seg" id="battery-seg"></div></div>
+      <div id="battery"><div class="muted">Loading…</div></div></section>
     <section><h4>Register, last 31 days</h4>${usageChart(d.readings)}</section>
     <section><h4>${last && hasData(last) ? 'Latest meter data' : 'Last message'}${last ? ` · ${esc(last.portLabel)} · ${dateTime(last.receivedAt)}` : ''}</h4>
       ${last ? decodedTable(last.object) : '<div class="muted">No uplinks received yet.</div>'}
@@ -475,6 +558,8 @@ async function openMeter(devEui, refresh = false) {
     <section><h4>Recent uplinks</h4><div class="log" style="max-height:none;margin:0 -18px">${d.uplinks.map((u) => logRow(u)).join('') || '<div class="empty">None yet.</div>'}</div></section>`;
   wireChart(drawer);
   loadUsage(devEui).catch(console.error);
+  drawer.dataset.model = m.model ?? '';
+  loadBattery(devEui).catch(console.error);
   $('#usage-seg').addEventListener('click', (e) => {
     const b = e.target.closest('.chip');
     if (!b || b.dataset.v === usageState.interval) return;
