@@ -77,7 +77,15 @@ export function decodeLocally(bytes: Uint8Array, fPort: number, model?: ModelKey
     if (m === 'honeywell') return withHoneywellFields(data, fPort);
     if (m === 'kalahari') return withKalahariFields(res as Record<string, unknown>, fPort, bytes);
     if (m === 'lesira') {
-      return { ...data, port: fPort, raw_hex: Buffer.from(bytes).toString('hex'), message_label: MODELS.lesira.portLabels?.[fPort] ?? `Port ${fPort}`, decoded: false };
+      // The codec already returns the dashboard's names (register_l, credit_l, battery_pct, ...).
+      return {
+        ...data,
+        port: fPort,
+        raw_hex: Buffer.from(bytes).toString('hex'),
+        message: fPort === 0 ? 'mac' : typeof data.portLabel === 'string' ? data.portLabel.toLowerCase() : `port_${fPort}`,
+        message_label: (typeof data.portLabel === 'string' && data.portLabel) || MODELS.lesira.portLabels?.[fPort] || `Port ${fPort}`,
+        decoded: data.decoded === true,
+      };
     }
     return data;
   } catch (e) {

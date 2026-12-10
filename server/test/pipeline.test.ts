@@ -506,17 +506,79 @@ test('meter display keeps the latest value of every page across messages', async
   store.close();
 });
 
-test('Lesira: placeholder codec returns raw frames as data; CSV name separate from meter number', async () => {
+test('Lesira codec matches the vendor workbook examples and decodes the real meter', async () => {
   const { parseModel, MODELS } = await import('../src/models.ts');
   assert.equal(parseModel('Lesira'), 'lesira');
   assert.equal(MODELS.lesira.profileName, 'Lesira');
+
+  // Workbook "61" sheet example (Live data report).
+  const live = decodeLocally(hex('0687010040778ce26a77060000b80500000b32bc911cc901006121'), 61, 'lesira');
+  assert.equal(live.decoded, true);
+  assert.equal(live.message_label, 'Live data');
+  assert.equal(live.valve, 'open');
+  assert.equal(live.installationState, 'Installed');
+  assert.equal(live.creditMode, 'Volumetric prepaid');
+  assert.equal(live.credit_l, 1);
+  assert.equal(live.register_l, 1655);
+  assert.equal(live.leakTotalizer, 1464);
+  assert.deepEqual([live.leakToday, live.leakYesterday], [11, 50]);
+  assert.deepEqual([live.usageYesterday, live.usageDayBefore, live.usageToday, live.freeBasicWaterLeft], [457, 444, 457, 0]);
+  assert.deepEqual([live.battery_pct, live.temperature_c], [97, 33]);
+
+  // Workbook "60" sheet protocol 6 example: negative credit, midnight stamp 1 s before midnight.
+  const mid = decodeLocally(hex('0683050050FF53136BA8000000300000000101A800000000006222'), 60, 'lesira');
+  assert.equal(mid.credit_l, -5);
+  assert.equal(mid.readingTime, '2026-12-04 23:59:59');
+  assert.equal(mid.meterTime, undefined, 'a midnight stamp is not the meter clock');
+  assert.equal(mid.valve, 'closed');
+  // Midnight readings are stored at that stamp (GMT+2), if it is near reception.
+  const { readingAt } = await import('../src/ingest.ts');
+  assert.equal(readingAt('2026-12-04 23:59:59', '2026-12-04T22:32:10.000Z'), '2026-12-04T21:59:59.000Z');
+  assert.equal(readingAt('2022-01-10 23:59:59', '2026-12-04T22:32:10.000Z'), '2026-12-04T22:32:10.000Z');
+  assert.equal(readingAt(undefined, '2026-12-04T22:32:10.000Z'), '2026-12-04T22:32:10.000Z');
+
+  // 2-min come-back packet (port 225): protocol 1 built from the workbook layout, 7 and 8 from its examples.
+  const cb1 = decodeLocally(hex('0000000001BD9A'), 225, 'lesira');
+  assert.deepEqual([cb1.protocolVersion, cb1.battery_mv, cb1.batteryUnderload_mv], [1, 7560, 6160]);
+  const cb8 = decodeLocally(hex('00000000087AE8038E02643D0306D9821E1E00'), 225, 'lesira');
+  assert.deepEqual([cb8.protocolVersion, cb8.firmwareSubversion, cb8.debtAdvanceTotal, cb8.debtAdvanceUsed], [8, 122, 1000, 654]);
+  assert.deepEqual([cb8.externalBattery_pct, cb8.externalBattery_v, cb8.externalSerial], [100, 6.1, 1973890]);
+  // The real meter's come-back packet: protocol 7, no alarms.
+  const cb7 = decodeLocally(hex('00000000071500000000'), 225, 'lesira');
+  assert.equal(cb7.decoded, true);
+  assert.deepEqual([cb7.protocolVersion, cb7.firmwareSubversion, cb7.debtAdvanceTotal, cb7.debtAdvanceUsed, cb7.alarmFlags], [7, 21, 0, 0, 0]);
+  assert.deepEqual(cb7.warnings ?? [], []);
+
+  // Workbook "119" sheet protocol 6 example (Weekly data report).
+  const wk = decodeLocally(hex('066D40196B8F38806901FA97241B111003405C40196B62564B7D58960C0D0005B09A230000'), 119, 'lesira');
+  assert.deepEqual([wk.valveSwitchCount, wk.valveOpenCount, wk.touchWakeUps], [340, 220, 110]);
+  assert.deepEqual([wk.fskValidReceives, wk.fskTransmits, wk.iotUplinks, wk.rfWakeUps], [35700, 12500, 0, 268000]);
+  assert.deepEqual([wk.battery_mv, wk.batteryUnderload_mv, wk.temperature_c, wk.reprogramCount], [7040, 6160, 35, 5]);
+  assert.equal(wk.lastRestart, 'Software reset');
+
+  // Workbook "65" sheet protocol 3 example (Alarm packet): burst + flow with valve closed.
+  const al = decodeLocally(hex('03838419CB79196BE1930800080A000014000000'), 65, 'lesira');
+  assert.deepEqual([al.alarmCount, al.register_l, al.leakTotalizer], [6532, 562145, 2568]);
+  assert.deepEqual([al.burstDetected, al.valveClosedFlow, al.magneticTamper], [1, 1, 0]);
+  assert.deepEqual(normalise(al).alarms, ['burst']);
+
+  // The real meter (SPMC270002141927): first frames after joining.
+  const m60 = decodeLocally(hex('0687000000ffb0106b0b000000000000000000000000000000641d'), 60, 'lesira');
+  assert.deepEqual([m60.register_l, m60.creditMode, m60.valve, m60.battery_pct, m60.temperature_c], [11, 'Conventional', 'open', 100, 29]);
+  assert.equal(m60.credit_l, undefined, 'conventional mode: no prepaid credit');
+  const m119 = decodeLocally(hex('054b41116b9a6c8069032fb9241b110d15406561a0692f2339d030a52cfb4600bd9c1d'), 119, 'lesira');
+  assert.deepEqual([m119.protocolVersion, m119.battery_mv, m119.meterTime], [5, 7560, '2026-12-03 10:15:39']);
+
+  // Unknown ports / versions come back as raw data, never as a codec error.
   const c = loadCodec(codecSource('lesira'));
-  const r = c.decodeUplink({ bytes: [0x01, 0xab], fPort: 5 });
-  assert.equal(JSON.stringify(r.data), JSON.stringify({ model: 'lesira', fPort: 5, portLabel: 'ACK-ACK', rawHex: '01ab', length: 2, decoded: false }));
-  assert.equal(decodeLocally(hex('0687000000'), 60, 'lesira').message_label, 'Midnight data');
-  const out = decodeLocally(hex('01ab'), 5, 'lesira');
-  assert.equal(out.decoded, false);
-  assert.equal(out.raw_hex, '01ab');
+  const raw = c.decodeUplink({ bytes: [0x01, 0xab], fPort: 200 });
+  assert.equal((raw.data as Record<string, unknown>).decoded, false);
+  assert.equal((raw.data as Record<string, unknown>).rawHex, '01ab');
+  // Time-set downlink (port 1): meter-local wall clock.
+  const ts = c.encodeDownlink!({ data: { timeSet: '2026-12-09 15:54:52' } }) as { bytes: number[]; fPort: number };
+  assert.equal(Buffer.from(ts.bytes).toString('hex'), 'cc79196b');
+  assert.equal(ts.fPort, 1);
+
   const { rows } = parseMeterCsv('name,meter_number,deveui,appeui,appkey,model\nLesira,SPMC270002141927,9CD9CB00000344B0,70B3D576AE000017,00112233445566778899AABBCCDDEEFF,lesira');
   assert.equal(rows[0].name, 'Lesira');
   assert.equal(rows[0].serial, 'SPMC270002141927');

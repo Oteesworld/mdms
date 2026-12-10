@@ -11,6 +11,7 @@ import { portLabel } from './decode.js';
 import { BadEvent, EVENT_TYPES, type Ingestor } from './ingest.js';
 import { usageBuckets, type Interval } from './usage.js';
 import { MODELS, modelForProfile } from './models.js';
+import { wallClockToMs, zoneOffsetMin } from './tz.js';
 
 const WEB_DIR = fileURLToPath(new URL('../web/', import.meta.url));
 
@@ -28,16 +29,7 @@ export function meterStatus(row: Row, config: Config, now = Date.now()): 'online
   return now - seen <= config.offlineAfterS * 1000 ? 'online' : 'offline';
 }
 
-/** UTC offset (minutes) of a time zone at a given instant, e.g. +120 for Africa/Gaborone. */
-export function zoneOffsetMin(timeZone: string, at: Date): number {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      .formatToParts(at)
-      .map((x) => [x.type, x.value]),
-  );
-  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
-  return Math.round((asUtc - at.getTime()) / 60000);
-}
+export { zoneOffsetMin };
 
 /**
  * How far the meter's own clock is from real local time, in seconds (negative = behind).
@@ -46,12 +38,10 @@ export function zoneOffsetMin(timeZone: string, at: Date): number {
  */
 export function meterClockDriftS(meterTime: unknown, receivedAt: unknown, timeZone: string): number | null {
   if (typeof meterTime !== 'string' || typeof receivedAt !== 'string') return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(meterTime);
   const rx = Date.parse(receivedAt);
-  if (!m || !Number.isFinite(rx)) return null;
-  const wallAsUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
-  const meterUtc = wallAsUtc - zoneOffsetMin(timeZone, new Date(rx)) * 60000;
-  return Math.round((meterUtc - rx) / 1000);
+  if (!Number.isFinite(rx)) return null;
+  const meterUtc = wallClockToMs(meterTime, timeZone, new Date(rx));
+  return meterUtc == null ? null : Math.round((meterUtc - rx) / 1000);
 }
 
 /** The meter's display parameters with their latest known values (null = never reported). */

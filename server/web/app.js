@@ -255,7 +255,7 @@ function connectStream() {
 
 // --- meter drawer ------------------------------------------------------------------
 
-const HIDDEN_KEYS = new Set(['port', 'message', 'message_label', 'length', 'protocol', 'decoded', 'raw_hex', 'payload_hex', 'model', 'packets', 'statusBits', 'deviceAddress', 'functionCode', 'crcValid', 'crcExpected', 'crcComputed', 'frameType']);
+const HIDDEN_KEYS = new Set(['port', 'message', 'message_label', 'length', 'protocol', 'decoded', 'raw_hex', 'payload_hex', 'model', 'rawHex', 'fPort', 'portLabel', 'getSet', 'moreData', 'packets', 'statusBits', 'deviceAddress', 'functionCode', 'crcValid', 'crcExpected', 'crcComputed', 'frameType']);
 // Raw/plumbing fields left out of the one-line uplink summaries.
 const LOG_SKIP = new Set(['port', 'message', 'message_label', 'raw_hex', 'payload_hex', 'length', 'decoded', 'protocol', 'function_code', 'crc_ok', 'address', 'model', 'c2_unconfirmed', 'c2_rest_hex']);
 

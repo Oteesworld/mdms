@@ -4,7 +4,9 @@
 import { EventEmitter } from 'node:events';
 import type { Store } from './db.js';
 import { decodeLocally, normalise, portLabel } from './decode.js';
+import { config } from './config.js';
 import { modelForProfile } from './models.js';
+import { wallClockToMs } from './tz.js';
 
 export interface DeviceInfo {
   tenantId?: string;
@@ -55,6 +57,18 @@ export interface LiveUplink {
 
 export const EVENT_TYPES = ['up', 'join', 'status', 'ack', 'txack', 'log', 'location', 'integration'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
+
+/**
+ * When a reading was taken. Reports that close a period (e.g. Lesira's midnight report,
+ * stamped 23:59:59 meter-local time) carry readingTime; it is used when it is within
+ * 3 days of reception, so a meter with a wrong clock can't misplace its readings.
+ */
+export function readingAt(readingTime: unknown, receivedAt: string): string {
+  const rx = Date.parse(receivedAt);
+  const at = wallClockToMs(readingTime, config.timeZone, new Date(Number.isFinite(rx) ? rx : Date.now()));
+  if (at == null || !Number.isFinite(rx) || Math.abs(at - rx) > 3 * 86400_000) return receivedAt;
+  return new Date(at).toISOString();
+}
 
 export class Ingestor extends EventEmitter {
   constructor(private readonly store: Store) {
@@ -221,7 +235,7 @@ export class Ingestor extends EventEmitter {
           `INSERT INTO readings (dev_eui, read_at, register_l, flow_lph, credit_l, reading_type, uplink_f_cnt)
            VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (dev_eui, read_at) DO NOTHING`,
           devEui,
-          receivedAt,
+          readingAt(object.readingTime, receivedAt),
           n.registerL,
           n.flowLph,
           n.creditL,
