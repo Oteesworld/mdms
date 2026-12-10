@@ -7,6 +7,9 @@ return [
     'live_timeout' => (int) env('MOWANA_LIVE_TIMEOUT', 20),
     'live_cache_seconds' => (int) env('MOWANA_LIVE_CACHE_SECONDS', 15),
 
+    // Lesira prepaid meters (DevEUIs, comma separated) whose frames Mowana collects and decodes every 5 minutes.
+    'lesira_meters' => env('MOWANA_LESIRA_METERS', '9cd9cb00000344b0'),
+
     // The customer portal's own address. Customers sign in there; staff use the main Mowana address.
     'portal_host' => env('MOWANA_PORTAL_HOST', 'myaccount.leeroysystems.cloud'),
 

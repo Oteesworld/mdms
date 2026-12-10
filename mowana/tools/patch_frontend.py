@@ -285,5 +285,18 @@ rep("const tabs = [manage && 'Users', manage && 'Roles & permissions', manage &&
 rep("out.setIsMail = cur === 'Email' || cur === 'ChirpStack';", "out.setIsMail = cur === 'Email' || cur === 'ChirpStack' || cur === 'Integrations';")
 rep("out.mailPage = cur === 'Email' ? mwMailCard(edit) : cur === 'ChirpStack' ? mwCsCard(edit) : null;", "out.mailPage = cur === 'Email' ? mwMailCard(edit) : cur === 'ChirpStack' ? mwCsCard(edit) : cur === 'Integrations' ? mwIntegCard(edit) : null;")
 
+# ================================================================ Lesira SPMC meters: reading, consumption, battery from Mowana's own decoder
+# consumption: Lesira meters read at midnight, so their chart is midnight-to-midnight days (no 4-hour toggle)
+rep("const hwC = isHwDev(d), cu = st.lvCons === 'day' && !hwC ? 'day' : 'interval',", "const hwC = isHwDev(d), lzC = !!d.lesira, cu = lzC ? 'day' : st.lvCons === 'day' && !hwC ? 'day' : 'interval',")
+rep("hwC ? e('span', {style: {fontSize: 10.5, color: MPC.mute}}, 'per daily report · 30 days')", "hwC || lzC ? e('span', {style: {fontSize: 10.5, color: MPC.mute}}, lzC ? 'midnight to midnight · 30 days' : 'per daily report · 30 days')")
+rep("const liveOnline = d => d.device.lastSeenAt && (Date.now() - new Date(d.device.lastSeenAt).getTime()) < (isHwDev(d) ? 26 : LIVE_ONLINE_HOURS) * 3600e3;",
+    "const liveOnline = d => d.device.lastSeenAt && (Date.now() - new Date(d.device.lastSeenAt).getTime()) < (isHwDev(d) || d.lesira ? 26 : LIVE_ONLINE_HOURS) * 3600e3;")
+rep("const devModel = d => isHwDev(d) ? 'Honeywell 869531' : isGenDev(d) ?", "const devModel = d => isHwDev(d) ? 'Honeywell 869531' : d.lesira ? 'Lesira SPMC prepaid' : isGenDev(d) ?")
+rep("txt((() => { if (isHwDev(d) || isGenDev(d)) {", "txt((() => { if (d.lesira && d.lesira.batteryPct != null) return d.lesira.batteryPct + '%'; if (isHwDev(d) || isGenDev(d)) {")
+rep("const gTiles = e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(165px,1fr))'", "const gTiles = d.lesira ? mwLesiraTiles(d, on) : e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(165px,1fr))'")
+rep("const gData = card('Latest decoded data',", "const gData = d.lesira ? mwLesiraData(d, card, kv) : card('Latest decoded data',")
+rep("row([[gData, 2, 520]].concat(mwPortalView ? [] : [[client, 1, 300]])),", "row([[gData, 2, 520]].concat(mwPortalView ? [] : [[client, 1, 300]])),\n      d.lesira ? row([[consCard, 1, 640]]) : null,")
+
+
 P.write_text(s, encoding='utf-8')
 print('patched', P.name)

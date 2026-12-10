@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Meters\LesiraMeters;
 use App\Support\Portal\BalanceAlerts;
 use App\Support\Portal\Crm;
 use App\Support\Portal\Tenancies;
@@ -17,5 +18,12 @@ Artisan::command('portal:daily', function () {
     $this->info("leases ended: {$r['ended']}, landlords reminded: {$r['reminded']}, tickets sent to CRM: {$sent}");
 })->purpose('End expired leases, remind landlords, send queued tickets to the CRM');
 
+Artisan::command('meters:collect', function () {
+    foreach (LesiraMeters::collectAll() as $eui => $n) {
+        $this->info($eui.': '.($n === null ? 'live API unavailable' : $n.' new frames'));
+    }
+})->purpose('Store and decode the latest uplinks of Lesira meters');
+
+Schedule::command('meters:collect')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('portal:alerts')->everyThirtyMinutes()->withoutOverlapping();
 Schedule::command('portal:daily')->dailyAt('06:10')->timezone('Africa/Gaborone')->withoutOverlapping();

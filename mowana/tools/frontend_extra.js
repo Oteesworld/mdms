@@ -207,14 +207,16 @@ function mwpUsage(eui) {
   // hourly: spread each interval between readings over the clock hours it covers (last 24 hours)
   const bins = new Array(24).fill(null), t0 = Date.now() - 24 * 3600e3, hourStart = k => { const d = new Date(t0 + k * 3600e3); d.setMinutes(0, 0, 0); return d; };
   const base = hourStart(1).getTime() - 3600e3;
-  ((h24.data || {}).intervals || []).forEach(iv => { const a = new Date(iv.from).getTime(), b = new Date(iv.to).getTime(), span = Math.max(1, b - a);
+  // Lesira meters read only at midnight (and now and then in the day): a day-long interval says nothing about the hour
+  const daily = (h24.data || {}).source === 'mowana-lesira';
+  ((h24.data || {}).intervals || []).filter(iv => !daily || iv.minutes <= 360).forEach(iv => { const a = new Date(iv.from).getTime(), b = new Date(iv.to).getTime(), span = Math.max(1, b - a);
     for (let k = 0; k < 24; k++) { const s = base + k * 3600e3, e = s + 3600e3, ov = Math.max(0, Math.min(b, e) - Math.max(a, s));
       if (ov > 0) bins[k] = (bins[k] || 0) + iv.used_l * ov / span; } });
   const hours = bins.map(v => v == null ? null : Math.round(v)), hourLabels = bins.map((v, k) => pad2(new Date(base + k * 3600e3).getHours()));
   const byHour = {}; hours.forEach((v, k) => { if (v != null) { const h = +hourLabels[k]; byHour[h] = (byHour[h] || 0) + v; } });
   return {status: d90.status === 'error' && h24.status === 'error' ? 'error' : d90.data || h24.data ? 'ok' : d90.status, error: d90.error,
     enabled: !d90.data || d90.data.enabled !== false, days, last30: days.slice(-30), week: days.slice(-7), avg, thisMonth: months[ym] || 0,
-    lastMonth: months[mk[mk.length - 2]] || null, months: mk.map(k => [MON[+k.slice(5) - 1], months[k]]), hours, hourLabels, byHour};
+    lastMonth: months[mk[mk.length - 2]] || null, daily, months: mk.map(k => [MON[+k.slice(5) - 1], months[k]]), hours, hourLabels, byHour};
 }
 
 function mwPortal(self, previewId, onBack) {
@@ -343,7 +345,7 @@ function mwPortal(self, previewId, onBack) {
   const parts = [['Morning', '06:00–11:59', CP_IC.sunrise, [6, 11]], ['Afternoon', '12:00–17:59', CP_IC.sun, [12, 17]], ['Evening', '18:00–23:59', CP_IC.sunset, [18, 23]], ['Night', '00:00–05:59', CP_IC.moon, [0, 5]]]
     .map(p => { let t = 0; for (let h = p[3][0]; h <= p[3][1]; h++) t += (U && U.byHour[h]) || 0; return [p[0], p[1], p[2], t]; });
   const pTot = parts.reduce((a, b) => a + b[3], 0);
-  const when = card('When you use water', MP_IC.clock, e('span', {style: {fontSize: 10.5, color: MPC.mute}}, 'last 24 hours'), !pTot ? empty('No readings in the last 24 hours.') : e('div', {style: {display: 'flex', flexDirection: 'column', gap: 11}},
+  const when = card('When you use water', MP_IC.clock, e('span', {style: {fontSize: 10.5, color: MPC.mute}}, 'last 24 hours'), !pTot ? empty(U && U.daily ? 'Your meter sends its reading once a day, at midnight, so usage by time of day is not available. Daily totals are under Your water usage.' : 'No readings in the last 24 hours.') : e('div', {style: {display: 'flex', flexDirection: 'column', gap: 11}},
     parts.map(d => { const pct = Math.round(d[3] / pTot * 100); return e('div', {key: d[0], style: {display: 'flex', alignItems: 'center', gap: 10}},
       iconBox(d[2], d[0] === 'Night' ? MPC.ink2 : MPC.warnText, d[0] === 'Night' ? MPC.greyBg : MPC.warnBg, 30),
       e('div', {style: {flex: 1, minWidth: 0}},
@@ -377,12 +379,12 @@ function mwPortal(self, previewId, onBack) {
   // my meter
   const meterRow = (icon, label, value, tone) => e('div', {key: label, style: {display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid #F0F2F4'}},
     e('span', {style: {color: MPC.faint}}, ic(icon, 16)), e('span', {style: {flex: 1, fontSize: 11.5, color: MPC.ink2}}, label), e('span', {style: {fontSize: 11.5, fontWeight: 600, color: tone || MPC.ink, textAlign: 'right'}}, value));
-  const battOk = s && s.batteryV != null ? s.batteryV >= 3.4 : null, alarm = s && (s.leak || s.burst);
+  const battOk = s && s.batteryV != null ? s.batteryV >= 3.4 : s && s.batteryPct != null ? s.batteryPct >= 30 : null, alarm = s && (s.leak || s.burst);
   const myMeter = sel ? card('My meter', MP_IC.gauge, s ? pill(alarm ? 'Needs attention' : 'Working normally', alarm ? MPC.bad : MPC.okText, alarm ? MPC.badBg : MPC.okBg) : null, e('div', {style: {margin: '-6px 0'}},
     meterRow(MP_IC.gauge, 'Meter number', sel.meterNo),
     meterRow(MP_IC.token, 'STS number (for tokens)', sel.stsNo || 'Not on record yet', sel.stsNo ? null : MPC.warnText),
     meterRow(MP_IC.drop, 'Meter reading', s && s.readingM3 != null ? N(Math.round(s.readingM3 * 1000)) + ' L' : '–'),
-    meterRow(MP_IC.battery, 'Battery', battOk == null ? '–' : (battOk ? 'Good' : 'Low') + ' · ' + s.batteryV.toFixed(2) + ' V', battOk === false ? MPC.warnText : battOk ? MPC.okText : null),
+    meterRow(MP_IC.battery, 'Battery', battOk == null ? '–' : (battOk ? 'Good' : 'Low') + ' · ' + (s.batteryV != null ? s.batteryV.toFixed(2) + ' V' : s.batteryPct + '%'), battOk === false ? MPC.warnText : battOk ? MPC.okText : null),
     meterRow(MP_IC.signal, 'Last contact', s && s.lastSeen ? mwRel(s.lastSeen) : '–', online ? MPC.okText : MPC.warnText),
     e('div', {style: {display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0'}}, e('span', {style: {color: MPC.faint}}, ic(MP_IC.pin, 16)), e('span', {style: {flex: 1, fontSize: 11.5, color: MPC.ink2}}, sel.plot || '—'))), {height: '100%'}) : null;
 
@@ -489,4 +491,44 @@ function mwIntegCard(edit) {
       e('div', {style: {fontSize: 11.5, color: MPC.ink2, lineHeight: 1.5, marginBottom: r[4].length ? 10 : 12}}, r[3]),
       r[4].length ? e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 12}}, r[4].map(x => e('div', {key: x[0]}, kv(x[0], x[1])))) : null,
       e('div', {style: {display: 'flex', gap: 8, flexWrap: 'wrap'}}, edit ? btn('Change', () => PP.integrationForm && PP.integrationForm(r[0]), true) : null, r[5] || null))))));
+}
+
+
+// ================================================================ MOWANA: Lesira SPMC prepaid meters
+// The ChirpStack codec does not decode Lesira frames; Mowana decodes them (app/Support/Meters/Lesira.php) and adds
+// d.lesira (reading, usage, battery, temperature) to the device record. These replace the generic tiles and data card.
+function mwLesiraTiles(d, on) {
+  const e = React.createElement, {ic} = mpKit(), x = d.lesira, r = x.reading;
+  const L = v => v == null ? '—' : N(v) + ' L';
+  const dayNote = s => s === 'exact' ? 'midnight to midnight' : s === 'so-far' ? 'since midnight, to the last reading' : s === 'waiting' ? 'no reading since midnight yet' : s === 'partial' ? 'part of the day measured' : 'no readings';
+  const batt = x.batteryPct, bTone = batt == null ? MPC.mute : batt < 20 ? MPC.bad : batt < 40 ? MPC.warn : MPC.ok;
+  const tiles = [
+    ['Meter reading', MP_IC.gauge, r ? fmtM3(r.m3) + ' m³' : '—', r ? N(r.litres) + ' L · meter clock ' + (r.meterTimeLocal || '').slice(0, 16) : 'No reading frame yet', MPC.teal],
+    ['Used today', MP_IC.drop, L(x.todayL), dayNote(x.todayState), MPC.blue],
+    ['Used yesterday', MP_IC.drop, L(x.yesterdayL), dayNote(x.yesterdayState), MPC.blue],
+    ['Last 7 days', MP_IC.chart || MP_IC.drop, L(x.last7L), x.avgDayL != null ? 'average full day ' + N(x.avgDayL) + ' L · ' + x.fullDays + ' days' : x.last7Days + ' days with readings', MPC.blue],
+    ['Battery', MP_IC.battery, batt == null ? '—' : batt + '%', 'reported by the meter', bTone, batt != null && batt < 20 ? MPC.bad : null],
+    ['Temperature', MP_IC.drop, x.temperatureC == null ? '—' : x.temperatureC + ' °C', 'meter, at the last reading', MPC.teal],
+    ['Last contact', MP_IC.clock, relTime(d.device.lastSeenAt), on ? 'Online · reports at midnight' : 'No uplink for over a day', on ? MPC.ok : MPC.bad, on ? null : MPC.bad]
+  ];
+  return e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10, marginBottom: 10}}, tiles.map(t => e('div', {key: t[0], style: {background: '#fff', border: '1px solid ' + MPC.line, borderRadius: 8, padding: '11px 13px', minWidth: 0}},
+    e('div', {style: {display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 600, color: MPC.mute, marginBottom: 6}}, ic(t[1], 13, t[4]), t[0]),
+    e('div', {style: {fontSize: 17, fontWeight: 600, letterSpacing: '-.4px', color: t[5] || MPC.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}, t[2]),
+    e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}, title: t[3]}, t[3]))));
+}
+function mwLesiraData(d, card, kv) {
+  const e = React.createElement, x = d.lesira, r = x.reading;
+  const rep = (d.events || []).find(u => u.type === 'up' && u.object && u.object.decoded);
+  const o = rep ? rep.object : null;
+  return card('Meter data', MP_IC.gauge, r ? e('span', {style: {fontSize: 10.5, color: MPC.mute}}, (r.kind === 'midnight' ? 'Midnight data' : 'Live data') + ' · received ' + fmtDT(r.receivedAt)) : null,
+    e('div', null,
+      r ? e('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(170px,1fr))', gap: '10px 12px'}},
+        kv('Total reading', fmtM3(r.m3) + ' m³'), kv('Total reading (litres)', N(r.litres) + ' L'), kv('Meter clock', (r.meterTimeLocal || '—') + ' (local)'),
+        kv('Battery', x.batteryPct == null ? '—' : x.batteryPct + '%'), kv('Temperature', x.temperatureC == null ? '—' : x.temperatureC + ' °C'),
+        kv('Average full day', x.avgDayL != null ? N(x.avgDayL) + ' L' : '—'), kv('Status bytes', x.statusHex ? x.statusHex.toUpperCase() : '—'),
+        kv('Frames stored', N(x.framesStored) + (x.since ? ' since ' + fmtDT(x.since).slice(0, 12) : '')))
+        : e('div', {style: {fontSize: 11.5, color: MPC.mute, padding: '10px 0'}}, 'No reading frame received yet. The meter sends its reading just after midnight (fPort 60) and on request (fPort 61).'),
+      x.ports && x.ports.length ? e('div', {style: {marginTop: 12}}, e('div', {style: {fontSize: 11, fontWeight: 600, color: MPC.mute, marginBottom: 6}}, 'Frames from this meter'),
+        e('div', {style: {display: 'flex', flexWrap: 'wrap', gap: 6}}, x.ports.map(p => e('span', {key: p.fPort, title: 'last ' + fmtDT(p.last), style: {fontSize: 10.5, padding: '3px 8px', borderRadius: 12, background: MPC.blueSoft, color: MPC.blue}}, 'p' + p.fPort + ' · ' + p.label + ' ×' + p.count)))) : null,
+      e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 10, lineHeight: 1.5}}, 'Decoded by Mowana: the Lesira device profile in ChirpStack does not decode this meter’s frames. Reading (litres), meter clock, battery and temperature come from the midnight and live data frames; the status bytes are shown raw until their meaning is confirmed with Lesira.' + (o ? '' : ''))), {height: '100%'});
 }

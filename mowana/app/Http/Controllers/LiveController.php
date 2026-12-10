@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CustomerMeter;
 use App\Support\LiveApi;
+use App\Support\Meters\LesiraMeters;
 use Illuminate\Http\Request;
 
 /**
@@ -36,6 +37,22 @@ class LiveController extends Controller
             }
         } elseif (! collect(['meters', 'mdm', 'bulk', 'domestic', 'business', 'gov', 'portal', 'dash', 'map'])->contains(fn ($s) => $user->level('screen.'.$s) > 0)) {
             return response()->json(['error' => 'You do not have access to meter data.'], 403);
+        }
+
+        // Lesira meters: the live API cannot decode their frames, so Mowana decodes them and serves their consumption
+        if (($part === null || $part === 'consumption') && LesiraMeters::isLesira($eui)) {
+            if ($part === 'consumption') {
+                $unit = $request->query('unit') === 'day' ? 'day' : 'interval';
+                $count = (int) $request->query('count', $unit === 'day' ? 30 : 72);
+
+                return response()->json(LesiraMeters::consumption($eui, $unit, $count ?: 30))->header('Cache-Control', 'no-store');
+            }
+            [$status, $body] = LiveApi::get('/api/devices/'.$eui);
+            if ($status === 200) {
+                $body = LesiraMeters::enrich($eui, $body);
+            }
+
+            return response()->json($body, $status)->header('Cache-Control', 'no-store');
         }
 
         return $this->forward('/api/devices/'.$eui.($part ? '/'.$part : ''), $request);

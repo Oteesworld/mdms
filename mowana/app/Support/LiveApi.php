@@ -44,6 +44,19 @@ final class LiveApi
         if ($status !== 200) {
             return null;
         }
+        if (Meters\Lesira::is($d['device'] ?? [])) {
+            Meters\LesiraMeters::collect($eui, $d);
+            $p = Meters\LesiraMeters::profile($eui);
+
+            return [
+                'devEui' => strtolower($eui), 'name' => $d['device']['name'] ?? null, 'lastSeen' => $d['device']['lastSeenAt'] ?? null,
+                'creditL' => null, 'creditAt' => null, // the Lesira frames decoded so far carry no credit
+                'readingM3' => $p['reading']['m3'] ?? null, 'readingAt' => $p['reading']['meterTime'] ?? null,
+                'purchasedM3' => null, 'lastRechargeM3' => null, 'batteryV' => null, 'batteryPct' => $p['batteryPct'],
+                'temperatureC' => $p['temperatureC'], 'todayL' => $p['todayL'], 'yesterdayL' => $p['yesterdayL'],
+                'valve' => null, 'leak' => false, 'burst' => false, 'lowVoltage' => false, 'model' => 'lesira',
+            ];
+        }
         $lk = $d['lastKnown'] ?? [];
         $v = fn ($k) => isset($lk[$k]['v']) && is_numeric($lk[$k]['v']) ? (float) $lk[$k]['v'] : null;
         $t = fn ($k) => $lk[$k]['time'] ?? null;
