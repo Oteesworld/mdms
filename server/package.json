@@ -4,7 +4,7 @@
   "private": true,
   "description": "Amplified IoT meter data service: ChirpStack v4 integration, payload decoding, live meter dashboard.",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": { "node": ">=22.15" },
   "scripts": {
     "dev": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --import tsx --watch src/index.ts",
     "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env dist/index.js",
