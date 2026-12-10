@@ -168,6 +168,28 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   const { config, store, ingestor } = deps;
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, bodyLimit: 1024 * 1024 });
 
+  // --- dashboard login -------------------------------------------------------
+  // With DASHBOARD_PASSWORD set, the dashboard and its API need HTTP Basic auth
+  // (user DASHBOARD_USER, default "admin"). The ChirpStack webhook has its own token,
+  // and /healthz stays open for the host's health check.
+  app.get('/healthz', async () => ({ ok: true }));
+  if (config.dashboardPassword) {
+    const expected = `Basic ${Buffer.from(`${config.dashboardUser}:${config.dashboardPassword}`).toString('base64')}`;
+    app.addHook('onRequest', async (req, reply) => {
+      const path = req.url.split('?')[0];
+      if (path === '/healthz' || path === '/integrations/chirpstack') return;
+      if (safeEqual(String(req.headers.authorization ?? ''), expected)) return;
+      return reply.code(401).header('www-authenticate', 'Basic realm="MDMS", charset="UTF-8"').send({ error: 'login required' });
+    });
+  } else if (process.env.RENDER) {
+    // On a public host, fail closed until a password is set.
+    app.addHook('onRequest', async (req, reply) => {
+      const path = req.url.split('?')[0];
+      if (path === '/healthz' || path === '/integrations/chirpstack') return;
+      return reply.code(503).type('text/plain').send('Set DASHBOARD_PASSWORD in the service environment to open the dashboard.');
+    });
+  }
+
   // --- ChirpStack HTTP integration ------------------------------------------
   // ChirpStack POSTs every device event to <url>?event=<type> with a JSON body.
   app.post<{ Querystring: { event?: string } }>('/integrations/chirpstack', async (req, reply) => {

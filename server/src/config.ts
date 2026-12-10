@@ -38,6 +38,10 @@ export const config = {
     clientSecret: env('MDP_CLIENT_SECRET'),
   },
 
+  /** Dashboard login (HTTP Basic). Leave the password empty only on a private network. */
+  dashboardUser: env('DASHBOARD_USER', 'admin'),
+  dashboardPassword: env('DASHBOARD_PASSWORD'),
+
   /** Shared secret ChirpStack sends in the X-Integration-Token header of every HTTP integration call. */
   integrationToken: env('INTEGRATION_TOKEN'),
 

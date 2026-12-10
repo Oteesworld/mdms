@@ -625,3 +625,20 @@ test('battery & temperature history comes from every uplink that carries them', 
   await app.close();
   store.close();
 });
+
+test('dashboard password protects the dashboard and API, not the webhook or health check', async () => {
+  const store = new Store(':memory:');
+  const ingestor = new Ingestor(store);
+  const app = await buildServer({ config: { ...config, dashboardUser: 'admin', dashboardPassword: 'pw-123' }, store, ingestor });
+  assert.equal((await app.inject({ url: '/api/meters' })).statusCode, 401);
+  assert.equal((await app.inject({ url: '/' })).statusCode, 401);
+  const bad = 'Basic ' + Buffer.from('admin:nope').toString('base64');
+  assert.equal((await app.inject({ url: '/api/meters', headers: { authorization: bad } })).statusCode, 401);
+  const good = 'Basic ' + Buffer.from('admin:pw-123').toString('base64');
+  assert.equal((await app.inject({ url: '/api/meters', headers: { authorization: good } })).statusCode, 200);
+  assert.equal((await app.inject({ url: '/healthz' })).statusCode, 200);
+  const up = await app.inject({ method: 'POST', url: '/integrations/chirpstack?event=up', payload: upEvent() });
+  assert.equal(up.statusCode, 200);
+  await app.close();
+  store.close();
+});
