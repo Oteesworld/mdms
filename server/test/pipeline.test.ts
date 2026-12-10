@@ -537,6 +537,22 @@ test('Lesira codec matches the vendor workbook examples and decodes the real met
   assert.equal(readingAt('2022-01-10 23:59:59', '2026-12-04T22:32:10.000Z'), '2026-12-04T22:32:10.000Z');
   assert.equal(readingAt(undefined, '2026-12-04T22:32:10.000Z'), '2026-12-04T22:32:10.000Z');
 
+  // 24-hour log (port 59) from the real meter, received 00:35 on 10 Dec: usage for 9 Dec,
+  // [0] = 23:00-24:00. Anchored on 9 Dec's midnight reading (994 L), one reading per hour.
+  const h59 = decodeLocally(hex('01000100000000060713040317001333221f00000000000000'), 59, 'lesira');
+  assert.equal(h59.dayUsage, 198);
+  const { hourlyReadings } = await import('../src/ingest.ts');
+  const stored: Record<string, number> = { '2026-12-09T21:59:59.000Z': 994 };
+  const hrs = hourlyReadings(h59.hourlyUsage as number[], '2026-12-09T22:35:43.953Z', (at) => stored[at] ?? null);
+  assert.equal(hrs.length, 24);
+  assert.deepEqual(hrs[0], { readAt: '2026-12-08T22:59:59.000Z', registerL: 796 }, '00:00-01:00 local on 9 Dec');
+  assert.deepEqual(hrs[23], { readAt: '2026-12-09T21:59:59.000Z', registerL: 994 });
+  assert.equal(hrs[9].registerL - hrs[8].registerL, 51, '09:00-10:00 local');
+  // No midnight reading for that day: start from the previous day's.
+  const fwd = hourlyReadings(h59.hourlyUsage as number[], '2026-12-09T22:35:43.953Z', (at) => (at === '2026-12-08T21:59:59.000Z' ? 796 : null));
+  assert.equal(fwd[23].registerL, 994);
+  assert.deepEqual(hourlyReadings(h59.hourlyUsage as number[], '2026-12-09T22:35:43.953Z', () => null), []);
+
   // 2-min come-back packet (port 225): protocol 1 built from the workbook layout, 7 and 8 from its examples.
   const cb1 = decodeLocally(hex('0000000001BD9A'), 225, 'lesira');
   assert.deepEqual([cb1.protocolVersion, cb1.battery_mv, cb1.batteryUnderload_mv], [1, 7560, 6160]);

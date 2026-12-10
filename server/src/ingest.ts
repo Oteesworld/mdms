@@ -70,6 +70,46 @@ export function readingAt(readingTime: unknown, receivedAt: string): string {
   return new Date(at).toISOString();
 }
 
+/**
+ * Register readings for a 24-hour usage log ([0] = 23:00-24:00 local, going backwards)
+ * of the local day before the one the log was received in. Each reading sits at hh:59:59
+ * local. `registerAt(iso)` returns a stored register value at that instant, or null.
+ */
+export function hourlyReadings(
+  hourly: number[],
+  receivedAt: string,
+  registerAt: (iso: string) => number | null,
+): { readAt: string; registerL: number }[] {
+  const rx = new Date(receivedAt);
+  if (!Number.isFinite(rx.getTime()) || hourly.some((v) => typeof v !== 'number' || !Number.isFinite(v))) return [];
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', { timeZone: config.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(rx)
+      .map((x) => [x.type, x.value]),
+  );
+  const day = new Date(Date.UTC(+p.year, +p.month - 1, +p.day - 1)).toISOString().slice(0, 10);
+  const prevDay = new Date(Date.UTC(+p.year, +p.month - 1, +p.day - 2)).toISOString().slice(0, 10);
+  const endOf = (d: string, hh: number) => wallClockToMs(`${d} ${String(hh).padStart(2, '0')}:59:59`, config.timeZone, rx);
+  const perHour = [...hourly].reverse(); // [0] = 00:00-01:00 local
+  const total = perHour.reduce((a, b) => a + b, 0);
+  const dayEnd = endOf(day, 23);
+  const prevEnd = endOf(prevDay, 23);
+  if (dayEnd == null || prevEnd == null) return [];
+  let start = (() => {
+    const end = registerAt(new Date(dayEnd).toISOString());
+    if (end != null) return end - total;
+    return registerAt(new Date(prevEnd).toISOString());
+  })();
+  if (start == null || start < 0) return [];
+  const out: { readAt: string; registerL: number }[] = [];
+  for (let h = 0; h < 24; h++) {
+    start += perHour[h];
+    const at = endOf(day, h);
+    if (at != null) out.push({ readAt: new Date(at).toISOString(), registerL: start });
+  }
+  return out;
+}
+
 export class Ingestor extends EventEmitter {
   constructor(private readonly store: Store) {
     super();
@@ -242,6 +282,25 @@ export class Ingestor extends EventEmitter {
           n.readingType ?? (fPort === 60 ? 'midnight' : 'live'),
           ev.fCnt ?? null,
         );
+      }
+
+      // Lesira's 24-hour log (port 59): usage per hour of the local day that just ended.
+      // Turned into register readings at the end of each hour, anchored on that day's
+      // midnight reading (or, failing that, the previous day's), so hourly bars are exact.
+      if (Array.isArray(object.hourlyUsage) && object.hourlyUsage.length === 24) {
+        for (const r of hourlyReadings(object.hourlyUsage as number[], receivedAt, (at) => {
+          const row = s.get(`SELECT register_l FROM readings WHERE dev_eui = ? AND read_at = ?`, devEui, at);
+          return row && typeof row.register_l === 'number' ? (row.register_l as number) : null;
+        })) {
+          s.run(
+            `INSERT INTO readings (dev_eui, read_at, register_l, flow_lph, credit_l, reading_type, uplink_f_cnt)
+             VALUES (?, ?, ?, NULL, NULL, 'hourly', ?) ON CONFLICT (dev_eui, read_at) DO NOTHING`,
+            devEui,
+            r.readAt,
+            r.registerL,
+            ev.fCnt ?? null,
+          );
+        }
       }
 
       for (const alarm of n.alarms) {
