@@ -196,6 +196,9 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
     if (config.integrationToken) {
       const got = String(req.headers['x-integration-token'] ?? '');
       if (!safeEqual(got, config.integrationToken)) return reply.code(401).send({ error: 'bad integration token' });
+    } else if (process.env.RENDER) {
+      // Public host: no token, no webhook (the service pulls events from the ChirpStack API).
+      return reply.code(403).send({ error: 'set INTEGRATION_TOKEN to use the webhook' });
     }
     const event = String(req.query.event ?? '');
     if (!(EVENT_TYPES as readonly string[]).includes(event)) {
