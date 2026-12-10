@@ -232,6 +232,25 @@ Battery percentage and link margin also arrive from ChirpStack's daily
 * **Meter clock**: SH meters keep local wall-clock time with no zone. The meter
   panel compares it with GMT+2 and flags drift; set it in SQCOMM (ParaSet > Time).
 
+## Hosting (Render)
+
+The dashboard runs as a Render web service (`mdms-dashboard`, Frankfurt) built from this
+branch: build `cd server && npm ci && npm run build`, start `cd server && npm start`,
+Node 22.15 or newer (`NODE_VERSION`).
+
+Set these in the service's **Environment** page (never in the repo):
+
+| Variable | Value |
+|---|---|
+| `CHIRPSTACK_API_TOKEN` | ChirpStack > API keys |
+| `DASHBOARD_PASSWORD` | The dashboard login password (user `admin`, or `DASHBOARD_USER`). Until it is set the dashboard answers 503. |
+
+The service pulls each meter's events from ChirpStack, so it needs no public webhook.
+History lives in SQLite at `DB_PATH`. On the free plan the instance sleeps after 15 minutes
+without visitors (collection pauses) and its disk is wiped on every restart or deploy. For
+lasting history use a paid instance with a persistent disk mounted at e.g. `/var/data`
+and set `DB_PATH=/var/data/mdms.sqlite`.
+
 ## API
 
 | Method | Path | |
