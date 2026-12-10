@@ -298,5 +298,11 @@ rep("const gData = card('Latest decoded data',", "const gData = d.lesira ? mwLes
 rep("row([[gData, 2, 520]].concat(mwPortalView ? [] : [[client, 1, 300]])),", "row([[gData, 2, 520]].concat(mwPortalView ? [] : [[client, 1, 300]])),\n      d.lesira ? row([[consCard, 1, 640]]) : null,")
 
 
+# Lesira: product picture in the header and a "Device picture" card (public/assets/lesira-meter.webp)
+rep("e('div', {style: {width: 46, height: 46, borderRadius: 9, background: MPC.blueSoft, color: MPC.blue, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none'}}, ic(MP_IC.chip, 24)),",
+    "d.lesira ? e('div', {style: {width: 46, height: 46, borderRadius: 9, background: '#F7F8FA', border: '1px solid ' + MPC.line2, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', overflow: 'hidden'}}, e('img', {src: 'assets/lesira-meter.webp', alt: 'Lesira SPMC prepaid water meter', style: {maxWidth: 40, maxHeight: 42, objectFit: 'contain', display: 'block'}})) : e('div', {style: {width: 46, height: 46, borderRadius: 9, background: MPC.blueSoft, color: MPC.blue, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none'}}, ic(MP_IC.chip, 24)),")
+rep("row([[gInfo, 1, 380], [traffic, 2, 520]]),", "row((d.lesira ? [[mwLesiraPicture(card), 1, 280]] : []).concat([[gInfo, 1, 380], [traffic, 2, 520]])),")
+
+
 P.write_text(s, encoding='utf-8')
 print('patched', P.name)

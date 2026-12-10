@@ -532,3 +532,11 @@ function mwLesiraData(d, card, kv) {
         e('div', {style: {display: 'flex', flexWrap: 'wrap', gap: 6}}, x.ports.map(p => e('span', {key: p.fPort, title: 'last ' + fmtDT(p.last), style: {fontSize: 10.5, padding: '3px 8px', borderRadius: 12, background: MPC.blueSoft, color: MPC.blue}}, 'p' + p.fPort + ' · ' + p.label + ' ×' + p.count)))) : null,
       e('div', {style: {fontSize: 10.5, color: MPC.mute, marginTop: 10, lineHeight: 1.5}}, 'Decoded by Mowana: the Lesira device profile in ChirpStack does not decode this meter’s frames. Reading (litres), meter clock, battery and temperature come from the midnight and live data frames; the status bytes are shown raw until their meaning is confirmed with Lesira.' + (o ? '' : ''))), {height: '100%'});
 }
+function mwLesiraPicture(card) {
+  const e = React.createElement;
+  return card('Device picture', MP_IC.camera, null, e('div', null,
+    e('div', {style: {background: '#F7F8FA', border: '1px solid ' + MPC.line2, borderRadius: 6, height: 230, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden'}},
+      e('img', {src: 'assets/lesira-meter.webp', alt: 'Lesira SPMC prepaid water meter', style: {maxWidth: '100%', maxHeight: 220, objectFit: 'contain', display: 'block'}})),
+    e('div', {style: {marginTop: 9, fontSize: 10.5, color: MPC.mute}}, 'Lesira · SPMC prepaid water meter'),
+    e('div', {style: {marginTop: 2, fontSize: 10.5, color: MPC.faint}}, 'Product image. An installation photo can replace it once taken on site.')), {height: '100%'});
+}
